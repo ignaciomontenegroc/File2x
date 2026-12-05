@@ -1,0 +1,55 @@
+name: Usage question
+description: Ask for help using a documented File2X capability
+title: "[Question]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [SUPPORT.md](https://github.com/ignaciomontenegroc/File2x/blob/main/SUPPORT.md) first. Do not disclose vulnerabilities or sensitive files here. Use the [private vulnerability report](https://github.com/ignaciomontenegroc/File2x/security/advisories/new) for security issues.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I checked the README, supported formats, and existing issues.
+          required: true
+        - label: I removed credentials, private paths, filenames, and sensitive document content.
+          required: true
+        - label: I have read and agree to follow the Code of Conduct.
+          required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: State the input format, desired output format, and expected workflow.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: File2X version
+      description: Paste the output of `file2x version`.
+      placeholder: file2x version 1.0
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and architecture
+      placeholder: Windows 11 amd64, macOS arm64, or Linux amd64
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: Paste the exact command and relevant redacted output.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Capability details
+      description: If a route is missing, paste relevant redacted output from `file2x info <input> --json`, `file2x doctor --json`, or `file2x deps status --json`.
+      render: json

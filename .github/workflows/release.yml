@@ -1,0 +1,165 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Require the canonical release repository
+        shell: bash
+        run: '[[ "$GITHUB_REPOSITORY" == "ignaciomontenegroc/File2x" ]]'
+      - name: Require a canonical semantic release tag
+        shell: bash
+        run: '[[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the release tag to point to current main
+        shell: bash
+        run: '[[ "$GITHUB_SHA" == "$(git rev-parse origin/main)" ]]'
+
+  quality:
+    needs: validate
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: quality
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            suffix: .exe
+            archive: zip
+          - goos: darwin
+            goarch: amd64
+            suffix: ''
+            archive: tar.gz
+          - goos: darwin
+            goarch: arm64
+            suffix: ''
+            archive: tar.gz
+          - goos: linux
+            goarch: amd64
+            suffix: ''
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            suffix: ''
+            archive: tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.4'
+          cache: true
+      - name: Build and package
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+          SUFFIX: ${{ matrix.suffix }}
+          ARCHIVE_FORMAT: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          public_version="${GITHUB_REF_NAME#v}"
+          if [[ "$public_version" == *.0 ]]; then
+            public_version="${public_version%.0}"
+          fi
+          package_name="file2x_${GITHUB_REF_NAME}_${GOOS}_${GOARCH}"
+          package_dir="dist/${package_name}"
+          mkdir -p "$package_dir/LICENSES"
+          go build -trimpath -buildvcs=false \
+            -ldflags "-s -w -X main.publicVersion=${public_version} -X main.releaseVersion=${GITHUB_REF_NAME}" \
+            -o "${package_dir}/file2x${SUFFIX}" ./cmd/file2x
+          if [[ "$GOOS/$GOARCH" == "linux/amd64" ]]; then
+            human_version="$("${package_dir}/file2x" version)"
+            [[ "$human_version" == "file2x version ${public_version}" ]]
+            json_version="$("${package_dir}/file2x" version --json)"
+            jq -e --arg version "$public_version" '. == {"ok":true,"command":"version","data":{"version":$version}}' <<<"$json_version" >/dev/null
+          fi
+          cp LICENSE README.md THIRD_PARTY_NOTICES.md "$package_dir/"
+          cp LICENSES/Apache-2.0.txt LICENSES/BSD-3-Clause.txt LICENSES/Go.txt "$package_dir/LICENSES/"
+          chmod 0755 "${package_dir}/file2x${SUFFIX}"
+          find "$package_dir" -type f ! -name "file2x${SUFFIX}" -exec chmod 0644 {} +
+          find "$package_dir" -type d -exec chmod 0755 {} +
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          TZ=UTC
+          LC_ALL=C
+          export LC_ALL SOURCE_DATE_EPOCH TZ
+          find "$package_dir" -exec touch -d "@${SOURCE_DATE_EPOCH}" {} +
+          if [[ "$ARCHIVE_FORMAT" == "zip" ]]; then
+            (cd dist && find "$package_name" -print | LC_ALL=C sort | zip -X -q "${package_name}.zip" -@)
+          else
+            tar --sort=name --format=ustar --mtime="@${SOURCE_DATE_EPOCH}" \
+              --owner=0 --group=0 --numeric-owner \
+              -C dist -czf "dist/${package_name}.tar.gz" "$package_name"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: file2x-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/file2x_*.${{ matrix.archive }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - name: Sign and verify artifact checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          export LC_ALL=C
+          sha256sum file2x_* > SHA256SUMS
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          cosign verify-blob \
+            --bundle SHA256SUMS.sigstore.json \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/ignaciomontenegroc/File2x/.github/workflows/release.yml@$GITHUB_REF" \
+            SHA256SUMS
+      # Optional Authenticode signing of the Windows archive requires a paid
+      # code-signing certificate this project does not provision. If one is
+      # obtained later, add a dedicated step here gated on its secrets being
+      # present so unsigned runs keep working, and upload the signed archive
+      # in place of the unsigned one. Sigstore keyless signing above stays
+      # mandatory and needs no secrets.
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          gh release create "$GITHUB_REF_NAME" file2x_* SHA256SUMS SHA256SUMS.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --generate-notes \
+            --title "File2X ${GITHUB_REF_NAME}" \
+            --draft
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

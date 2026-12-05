@@ -1,0 +1,51 @@
+#!/bin/sh
+# Fast checks on what is being committed: gofmt, whitespace, go vet on the
+# touched packages, and a gitleaks scan of the staged changes.
+# The full suite runs in pre-push (scripts/check.sh). Do not bypass with --no-verify.
+
+set -eu
+
+GITLEAKS_VERSION=8.30.1
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+fail() {
+	printf '\npre-commit FAILED: %s\n' "$*" >&2
+	exit 1
+}
+
+# Staged added/copied/modified/renamed Go files.
+staged_go=$(git diff --cached --name-only --diff-filter=ACMR -- '*.go')
+
+echo "pre-commit: whitespace"
+git diff --cached --check || fail "whitespace errors in staged changes"
+
+if [ -n "$staged_go" ]; then
+	echo "pre-commit: gofmt (staged content)"
+	unformatted=""
+	for file in $staged_go; do
+		if [ -n "$(git show ":$file" | gofmt -l)" ]; then
+			unformatted="$unformatted
+  $file"
+		fi
+	done
+	[ -z "$unformatted" ] || fail "files need gofmt -w:$unformatted"
+
+	echo "pre-commit: go vet (touched packages)"
+	pkgs=$(for file in $staged_go; do printf './%s\n' "$(dirname "$file")"; done | sort -u)
+	# shellcheck disable=SC2086
+	go vet $pkgs || fail "go vet"
+fi
+
+echo "pre-commit: gitleaks (staged changes)"
+if ! command -v gitleaks >/dev/null 2>&1; then
+	fail "gitleaks is not installed. Install version $GITLEAKS_VERSION from
+  https://github.com/gitleaks/gitleaks/releases/tag/v$GITLEAKS_VERSION
+  (Windows: winget install --id Gitleaks.Gitleaks --version $GITLEAKS_VERSION)"
+fi
+found=$(gitleaks version 2>/dev/null | tr -d 'v\r' | head -n 1)
+[ "$found" = "$GITLEAKS_VERSION" ] || fail "gitleaks $GITLEAKS_VERSION is required, found '$found'"
+gitleaks git --staged --no-banner --redact . || fail "gitleaks found secrets in staged changes"
+
+echo "pre-commit: passed"

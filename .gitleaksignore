@@ -1,0 +1,4 @@
+# Public Calibre Authenticode certificate SHA-256 recorded as a verification receipt.
+# gitleaks generic-api-key false positives from commit 2902d954. These are not credentials.
+2902d954a408e23eb933458319137faf811e3c7c:internal/deps/manifests/dependencies.json:generic-api-key:20
+2902d954a408e23eb933458319137faf811e3c7c:internal/deps/manager_test.go:generic-api-key:118

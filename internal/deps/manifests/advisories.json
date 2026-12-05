@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "updated": "2026-11-09",
+  "entries": [
+    {
+      "id": "CVE-2026-53511",
+      "engine": "calibre",
+      "affected_below": "9.10.0",
+      "action": "block",
+      "severity": "high",
+      "summary": "Malicious EPUB metadata can execute Python templates in Calibre versions before 9.10.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-2j4m-2q7x-2c47"
+    },
+    {
+      "id": "CVE-2026-73248",
+      "engine": "calibre",
+      "affected_below": "9.12.0",
+      "action": "block",
+      "severity": "high",
+      "summary": "Nested template() calls bypass the 9.10.0 Python template restriction, so malicious EPUB, OPF, or PDF metadata can execute code in Calibre versions before 9.12.0 even when Python templates are disabled.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-4f7g-rjfp-hmvx"
+    },
+    {
+      "id": "CVE-2026-73249",
+      "engine": "calibre",
+      "affected_below": "9.12.0",
+      "action": "block",
+      "severity": "high",
+      "summary": "Content Server POST /book-update-annotations skips its write authorization check in Calibre versions before 9.12.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-5x64-w63v-x2g6"
+    },
+    {
+      "id": "GHSA-8rcp-ffwf-rf64",
+      "engine": "calibre",
+      "affected_below": "9.14.0",
+      "action": "block",
+      "severity": "high",
+      "summary": "cpalmdoc_compress() can overflow its output buffer on crafted PalmDoc input in Calibre versions before 9.14.0. The GitHub advisory lists 9.13.0 as patched, but fix commit 2598d34 shipped in 9.14.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-8rcp-ffwf-rf64"
+    },
+    {
+      "id": "GHSA-36r8-fcxw-vmjh",
+      "engine": "calibre",
+      "affected_below": "9.14.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Content Server upload accepts downloaded_recipe archives and executes their Python in Calibre versions before 9.14.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-36r8-fcxw-vmjh"
+    },
+    {
+      "id": "GHSA-p822-wwqx-p8q5",
+      "engine": "calibre",
+      "affected_below": "9.14.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Content Server /conversion/start uses output_fmt as a filesystem path and can write outside the library in Calibre versions before 9.14.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-p822-wwqx-p8q5"
+    },
+    {
+      "id": "GHSA-hxg6-6p6q-j7h7",
+      "engine": "calibre",
+      "affected_below": "9.14.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Content Server /cdb/cmd/add writes attacker-controlled content to an unsanitized fname path in Calibre versions before 9.14.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-hxg6-6p6q-j7h7"
+    },
+    {
+      "id": "GHSA-qp96-hggr-hw3g",
+      "engine": "calibre",
+      "affected_below": "9.14.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Importing an FB2 book can write arbitrary files through an injected namespace in Calibre versions before 9.14.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-qp96-hggr-hw3g"
+    },
+    {
+      "id": "GHSA-878g-j7cg-mqvr",
+      "engine": "calibre",
+      "affected_below": "9.14.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Legacy Content Server book details render unsanitized identifier metadata as HTML in Calibre versions before 9.14.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-878g-j7cg-mqvr"
+    },
+    {
+      "id": "GHSA-p6rh-fpfg-37w2",
+      "engine": "calibre",
+      "affected_below": "9.15.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Content Server conversion copies unsanitized client options into the pipeline and can read or write attacker-chosen paths in Calibre versions before 9.15.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-p6rh-fpfg-37w2"
+    },
+    {
+      "id": "GHSA-j83h-w5r3-c5gh",
+      "engine": "calibre",
+      "affected_below": "9.16.0",
+      "action": "block",
+      "severity": "high",
+      "summary": "Content Server conversion can execute Python from a downloaded recipe archive that bypasses the format whitelist in Calibre 9.15.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-j83h-w5r3-c5gh"
+    },
+    {
+      "id": "GHSA-p6vv-c8p7-3gq5",
+      "engine": "calibre",
+      "affected_below": "9.16.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Content Server /cdb/set-fields treats the added_formats extension as a filesystem path and can write outside the library in Calibre 9.15.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-p6vv-c8p7-3gq5"
+    },
+    {
+      "id": "GHSA-gr6x-pmw6-7mv2",
+      "engine": "calibre",
+      "affected_below": "9.17.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Content Server /conversion/start still writes outside the job directory through output_fmt in Calibre 9.14.0 through 9.16.0, and conversion jobs are not limited to the user who started them.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-gr6x-pmw6-7mv2"
+    },
+    {
+      "id": "GHSA-j84x-7j7f-vwx9",
+      "engine": "calibre",
+      "affected_below": "9.17.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "The HTML entity decoder allocates an output buffer of the input size plus one byte and can write past it in Calibre versions before 9.17.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-j84x-7j7f-vwx9"
+    },
+    {
+      "id": "GHSA-j37g-5m8g-28gm",
+      "engine": "calibre",
+      "affected_below": "9.17.0",
+      "action": "block",
+      "severity": "low",
+      "summary": "Content Server extra_books returns metadata for books hidden by a library restriction in Calibre versions before 9.17.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-j37g-5m8g-28gm"
+    },
+    {
+      "id": "GHSA-xw2w-f6fw-hpxf",
+      "engine": "calibre",
+      "affected_below": "9.17.0",
+      "action": "block",
+      "severity": "low",
+      "summary": "Content Server accepts an unbounded request body through the chunk-size field and can amplify Range responses in Calibre versions before 9.17.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-xw2w-f6fw-hpxf"
+    },
+    {
+      "id": "GHSA-68wg-qw9g-48j2",
+      "engine": "calibre",
+      "affected_below": "9.17.0",
+      "action": "block",
+      "severity": "low",
+      "summary": "SMTP logs can include the password because AUTH response redaction is incomplete in Calibre versions before 9.17.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-68wg-qw9g-48j2"
+    },
+    {
+      "id": "GHSA-jcjq-mph4-hxr5",
+      "engine": "calibre",
+      "affected_below": "9.18.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Content Server OPF cover resolution reads outside the OPF directory, and generated OPF can include unescaped metadata, in Calibre versions before 9.18.0.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-jcjq-mph4-hxr5"
+    }
+  ]
+}

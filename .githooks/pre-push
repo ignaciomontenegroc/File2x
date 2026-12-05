@@ -1,0 +1,39 @@
+#!/bin/sh
+# Runs the full local CI (scripts/check.sh) before anything is pushed.
+# Do not bypass with --no-verify. If a check fails, fix the cause.
+
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+zero=0000000000000000000000000000000000000000
+head=$(git rev-parse HEAD)
+pushing=0
+# stdin: <local ref> <local sha> <remote ref> <remote sha>
+while read -r local_ref local_sha remote_ref remote_sha; do
+	[ "$local_sha" = "$zero" ] && continue
+	pushing=1
+	commit=$(git rev-parse "$local_sha^{commit}")
+	if [ "$commit" != "$head" ]; then
+		echo "pre-push FAILED: $local_ref ($commit) is not the checked-out commit ($head)." >&2
+		echo "Check it out first so scripts/check.sh tests what you push." >&2
+		exit 1
+	fi
+done
+
+if [ "$pushing" -eq 0 ]; then
+	echo "pre-push: only deletions, skipping checks"
+	exit 0
+fi
+
+# The check runs against the working tree, so it must match the commits being pushed.
+if [ -n "$(git status --porcelain)" ]; then
+	echo "pre-push FAILED: the working tree has uncommitted or untracked changes." >&2
+	echo "Commit them, or stash them (git stash push -u), so the check tests exactly what you push." >&2
+	git status --short >&2
+	exit 1
+fi
+
+echo "pre-push: running scripts/check.sh"
+sh scripts/check.sh

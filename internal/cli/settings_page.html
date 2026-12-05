@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · File2X</title>
+<style>
+:root{color-scheme:light;--ink:#202725;--muted:#5b6561;--line:#dce3de;--green:#205b43;--soft:#eef4ef;--error:#a32222}*{box-sizing:border-box}body{margin:0;background:#f7f9f7;color:var(--ink);font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:880px;margin:0 auto;padding:52px 28px 36px}header{display:flex;align-items:baseline;justify-content:space-between;gap:20px;margin-bottom:28px}.brand{font-size:19px;font-weight:750;letter-spacing:-.5px}h1{font-size:32px;line-height:1.2;letter-spacing:-.8px;margin:0}h2{font-size:20px;line-height:1.35;margin:0 0 8px}p{margin:0 0 16px;color:var(--muted)}.intro{max-width:660px;margin-bottom:24px}.settings{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}.tabs{display:flex;padding:8px;border-bottom:1px solid var(--line);gap:6px;background:#fafcfb}.tab{flex:1;background:transparent;border:0;border-radius:7px;padding:12px 16px;color:var(--muted);font:600 16px/1.3 system-ui,sans-serif;cursor:pointer}.tab[aria-selected=true]{background:var(--soft);color:var(--green)}button:focus-visible,input:focus-visible{outline:3px solid #367d5f;outline-offset:3px}.panel{padding:28px}.panel[hidden]{display:none}fieldset{border:0;margin:24px 0 0;padding:0}legend{font-weight:650;margin-bottom:8px}.choice{display:flex;align-items:center;gap:14px;border-top:1px solid var(--line);padding:17px 0;cursor:pointer}.choice:last-child{padding-bottom:5px}.choice input{appearance:none;position:relative;width:40px;height:24px;flex:none;border:1px solid #a2ada6;background:#e0e5e1;border-radius:20px;margin:0;cursor:pointer;transition:background .15s}.choice input:before{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002;transition:transform .15s}.choice input:checked{background:var(--green);border-color:var(--green)}.choice input:checked:before{transform:translateX(16px)}.choice input:disabled{opacity:.55}.scheme{font-weight:650}.example{display:block;color:var(--muted);font-size:14px;line-height:1.4}.state{margin-left:auto;font-size:14px;color:var(--muted)}.choice:has(input:checked) .state{color:var(--green)}.fixed{margin-top:28px;padding-top:25px;border-top:1px solid var(--line)}.fixed p{margin-bottom:0}.savebar{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 28px;border-top:1px solid var(--line);background:#fafcfb}.savebar p{margin:0;font-size:14px}.actions{display:flex;align-items:center;gap:10px;flex-shrink:0}.button{padding:11px 17px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--ink);font:600 15px/1.3 system-ui,sans-serif;cursor:pointer}.button.primary{background:var(--green);color:white;border-color:var(--green)}.button:disabled{opacity:.48;cursor:default}.error{color:var(--error)!important}.storage{margin:24px 0;padding:0 4px;font-size:14px}.storage p{margin-bottom:6px}.path{display:block;overflow-wrap:anywhere;color:#46534b;font:14px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace}.boundaries{margin-top:30px;padding:0 4px}.boundaries h2{font-size:18px}.boundaries p{font-size:14px;margin-bottom:12px}footer{border-top:1px solid var(--line);padding-top:20px;margin-top:28px;font-size:14px;color:var(--muted)}@media(max-width:600px){main{padding:28px 16px}header{align-items:center;margin-bottom:22px}h1{font-size:28px}.brand{font-size:17px}.panel{padding:22px 20px}.tab{padding:12px 8px}.savebar{align-items:stretch;flex-direction:column;padding:18px 20px;gap:14px}.actions{justify-content:flex-end}.state{font-size:14px}.storage{margin-top:20px}.example{max-width:190px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Settings</h1><span class="brand">File2X</span></header>
+<p class="intro">Choose which external hyperlinks your files may contain. Changes apply to future conversions after you save.</p>
+<form id="settings-form" class="settings" aria-busy="true">
+<div class="tabs" role="tablist" aria-label="File format">
+<button class="tab" type="button" role="tab" id="tab-office" aria-controls="panel-office" aria-selected="true" tabindex="0">Office</button>
+<button class="tab" type="button" role="tab" id="tab-epub" aria-controls="panel-epub" aria-selected="false" tabindex="-1">EPUB</button>
+<button class="tab" type="button" role="tab" id="tab-svg" aria-controls="panel-svg" aria-selected="false" tabindex="-1">SVG</button>
+</div>
+<section class="panel" id="panel-office" role="tabpanel" aria-labelledby="tab-office" tabindex="0">
+<h2>Office hyperlinks</h2><p>Apply to DOCX, XLSX, and PPTX files. A permitted link may be kept in converted output.</p>
+<fieldset data-format="office"><legend>Allow links to</legend></fieldset>
+<div class="fixed"><h2>Always blocked</h2><p>External images and other linked resources, scripts, macros, embedded objects, and unsupported link schemes. Legacy DOC, XLS, and PPT files keep their strict security checks.</p></div>
+</section>
+<section class="panel" id="panel-epub" role="tabpanel" aria-labelledby="tab-epub" tabindex="0" hidden>
+<h2>EPUB hyperlinks</h2><p>Apply to links a reader can follow from an EPUB. Internal book navigation remains available.</p>
+<fieldset data-format="epub"><legend>Allow links to</legend></fieldset>
+<div class="fixed"><h2>Always blocked</h2><p>External images, styles, fonts and other resources, scripts, embedded active content, and unsupported link schemes.</p></div>
+</section>
+<section class="panel" id="panel-svg" role="tabpanel" aria-labelledby="tab-svg" tabindex="0" hidden>
+<h2>SVG hyperlinks</h2><p>Apply to hyperlinks in SVG images. Allowing a link does not allow the image to fetch external content.</p>
+<fieldset data-format="svg"><legend>Allow links to</legend></fieldset>
+<div class="fixed"><h2>Always blocked</h2><p>External images, styles, fonts and other resources, scripts, embedded active content, and unsupported link schemes.</p></div>
+</section>
+<div class="savebar"><p id="status" role="status" aria-live="polite">Loading settings…</p><div class="actions"><button class="button" id="reload" type="button" disabled>Reload</button><button class="button primary" id="save" type="submit" disabled>Save changes</button></div></div>
+</form>
+<div class="storage"><p>Settings file</p><span class="path" id="settings-path">Loading…</span></div>
+<section class="boundaries" aria-labelledby="other-formats"><h2 id="other-formats">Other formats</h2><p>PDF passive hyperlinks follow the conversion engine's behavior. Active content stays blocked. There is no configurable PDF link scheme setting.</p><p>Other image, audio, and video formats use their structural validation checks. They have no hyperlink setting.</p></section>
+<footer>Keep the terminal command running while editing. Press Ctrl+C there to close this page's connection. The session expires after 15 minutes without requests.</footer>
+</main>
+<script>
+'use strict';
+const formats=['office','epub','svg'];
+const schemes=[['allow_https','Websites (HTTPS)','https://example.com'],['allow_http','Websites (HTTP)','http://example.com'],['allow_mailto','Email addresses (mailto)','mailto:hello@example.com']];
+const form=document.querySelector('#settings-form'),status=document.querySelector('#status'),save=document.querySelector('#save'),reload=document.querySelector('#reload');
+let current=null,busy=false;
+function message(text,error=false){status.textContent=text;status.classList.toggle('error',error);}
+function policy(settings,format){return format==='epub'?settings.epub.hyperlinks:settings[format];}
+function values(){const settings=JSON.parse(JSON.stringify(current.settings));for(const format of formats){for(const [key] of schemes){policy(settings,format)[key]=document.querySelector('#'+format+'-'+key).checked;}}const epub=settings.epub.hyperlinks;settings.epub.allow_external_hyperlinks=epub.allow_http&&epub.allow_https&&epub.allow_mailto;return settings;}
+function dirty(){return current&&JSON.stringify(values())!==JSON.stringify(current.settings);}
+function update(){for(const input of form.querySelectorAll('input')){input.disabled=!current||busy;input.closest('label').querySelector('.state').textContent=input.checked?'Allowed':'Blocked';}save.disabled=!current||busy||!dirty();reload.disabled=busy;form.setAttribute('aria-busy',String(busy));}
+for(const format of formats){const fieldset=document.querySelector('[data-format="'+format+'"]');for(const [key,title,example] of schemes){const label=document.createElement('label');label.className='choice';const input=document.createElement('input');input.type='checkbox';input.id=format+'-'+key;input.disabled=true;input.setAttribute('aria-label',format.toUpperCase()+': '+title);const copy=document.createElement('span'),name=document.createElement('span'),hint=document.createElement('span'),state=document.createElement('span');name.className='scheme';name.textContent=title;hint.className='example';hint.textContent=example;state.className='state';state.setAttribute('aria-hidden','true');state.textContent='Blocked';copy.append(name,hint);label.append(input,copy,state);fieldset.append(label);input.addEventListener('change',()=>{update();message(dirty()?'Unsaved changes':'All changes saved');});}}
+const tabs=[...document.querySelectorAll('[role="tab"]')];
+function selectTab(tab){for(const item of tabs){const selected=item===tab;item.setAttribute('aria-selected',String(selected));item.tabIndex=selected?0:-1;document.getElementById(item.getAttribute('aria-controls')).hidden=!selected;}}
+for(const tab of tabs){tab.addEventListener('click',()=>selectTab(tab));tab.addEventListener('keydown',event=>{let index=tabs.indexOf(tab);if(event.key==='ArrowRight')index=(index+1)%tabs.length;else if(event.key==='ArrowLeft')index=(index+tabs.length-1)%tabs.length;else if(event.key==='Home')index=0;else if(event.key==='End')index=tabs.length-1;else return;event.preventDefault();selectTab(tabs[index]);tabs[index].focus();});}
+async function api(options){let response;try{response=await fetch('api',{credentials:'omit',cache:'no-store',...options});}catch{throw new Error('Connection closed. Run file2x settings again to reconnect.');}let data;try{data=await response.json();}catch{throw new Error('Could not read settings. Run file2x settings again.');}if(!response.ok)throw new Error(data.error||'Could not update settings.');return data;}
+function accept(data){if(!data.settings||typeof data.revision!=='string'||typeof data.csrf!=='string'||typeof data.path!=='string')throw new Error('Incomplete settings response.');for(const format of formats){const choices=policy(data.settings,format);for(const [key]of schemes){if(typeof choices[key]!=='boolean')throw new Error('Invalid settings response.');}}current=data;document.querySelector('#settings-path').textContent=data.path;for(const format of formats){for(const [key]of schemes){document.querySelector('#'+format+'-'+key).checked=policy(data.settings,format)[key];}}}
+async function load(){busy=true;update();message('Loading settings…');try{accept(await api());message('All changes saved');}catch(error){current=null;message(error.message,true);}finally{busy=false;update();}}
+reload.addEventListener('click',()=>{if(dirty()&&!window.confirm('Discard unsaved changes and reload settings?'))return;load();});
+form.addEventListener('submit',async event=>{event.preventDefault();if(!current||busy||!dirty())return;const payload={revision:current.revision,settings:values()};busy=true;update();message('Saving…');try{accept(await api({method:'PUT',headers:{'Content-Type':'application/json','X-File2X-CSRF':current.csrf},body:JSON.stringify(payload)}));message('Changes saved');}catch(error){message(error.message,true);}finally{busy=false;update();}});
+window.addEventListener('beforeunload',event=>{if(dirty()){event.preventDefault();event.returnValue='';}});
+load();
+</script>
+</body>
+</html>

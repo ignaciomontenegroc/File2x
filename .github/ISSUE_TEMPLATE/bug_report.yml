@@ -1,0 +1,84 @@
+name: Bug report
+description: Report reproducible incorrect File2X behavior
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve File2X. Do not report security vulnerabilities or attach sensitive input files here. Use the [private vulnerability report](https://github.com/ignaciomontenegroc/File2x/security/advisories/new) for security issues.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues for the same problem.
+          required: true
+        - label: I removed credentials, private paths, filenames, and sensitive document content.
+          required: true
+        - label: I have read and agree to follow the Code of Conduct.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: File2X version
+      description: Paste the output of `file2x version`.
+      placeholder: file2x version 1.0
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and architecture
+      placeholder: Windows 11 amd64, macOS arm64, or Linux amd64
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation method
+      options:
+        - Go install
+        - Release archive
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: Paste the exact command with sensitive paths replaced.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exit code and safe stdout or stderr excerpts.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic output
+      description: Paste relevant redacted output from `file2x doctor --json` and `file2x deps status --json`.
+      render: json
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Describe the smallest safe sequence that reproduces the issue. Do not attach a sensitive input.
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Add any non-sensitive information that may help diagnosis.

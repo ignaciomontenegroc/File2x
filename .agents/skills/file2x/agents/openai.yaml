@@ -1,0 +1,4 @@
+interface:
+  display_name: "File2X"
+  short_description: "Convert, inspect, diagnose, and maintain File2X"
+  default_prompt: "Use $file2x to complete the requested File2X operation, discover the relevant runtime capabilities, and verify the result."
