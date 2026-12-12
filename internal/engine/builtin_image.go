@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/ignaciomontenegroc/file2x/internal/apperr"
@@ -40,7 +41,18 @@ func checkPixels(w, h int) error {
 	return nil
 }
 
-func probeImage(ctx context.Context, path string, p *ProbeInfo, validate bool) (err error) {
+// Plan and render at the same resolution. Icon sets use a single supersampled
+// raster that covers the largest requested entry, even for tiny viewBoxes.
+func svgBounds(width, height int, icons []int) (int, int) {
+	if len(icons) == 0 {
+		return width, height
+	}
+	edge := 4 * slices.Max(icons)
+	return edge, edge
+}
+
+func probeImage(ctx context.Context, path string, p *ProbeInfo, opts ProbeOptions) (err error) {
+	validate := opts.OutputValidation
 	p.Items = 1
 	switch p.Format {
 	case media.PDF:
@@ -66,7 +78,12 @@ func probeImage(ctx context.Context, path string, p *ProbeInfo, validate bool) (
 		p.Items = 0
 		return nil
 	case media.SVG:
-		p.Width, p.Height, err = nativesvg.Probe(ctx, path)
+		if opts.Target == "" {
+			p.Width, p.Height, err = nativesvg.Probe(ctx, path)
+		} else {
+			w, h := svgBounds(opts.Width, opts.Height, opts.IconSizes)
+			p.Width, p.Height, err = nativesvg.ProbeRaster(ctx, path, opts.Density, w, h)
+		}
 	case media.ICO:
 		p.IconSizes, err = nativepages.IconSizes(ctx, path)
 		if err == nil && len(p.IconSizes) > 0 {
@@ -274,15 +291,8 @@ func convertImage(ctx context.Context, input, output string, from, to media.Form
 	switch from {
 	case media.SVG:
 		var img image.Image
-		if len(opts.IconSizes) != 0 {
-			// Rasterize a vector once with enough coverage for the largest
-			// requested entry, even for tiny SVG viewBoxes.
-			for _, edge := range opts.IconSizes {
-				opts.Width = max(opts.Width, 4*edge)
-			}
-			opts.Height = opts.Width
-		}
-		img, err = nativesvg.Render(ctx, input, dpi, opts.Width, opts.Height)
+		w, h := svgBounds(opts.Width, opts.Height, opts.IconSizes)
+		img, err = nativesvg.Render(ctx, input, dpi, w, h)
 		images = []image.Image{img}
 		opts.Width, opts.Height = 0, 0
 	case media.PDF:

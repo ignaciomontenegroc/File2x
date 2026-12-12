@@ -187,7 +187,7 @@ func (builtinAdapter) Probe(ctx context.Context, path string, format media.Forma
 			p.Metadata = map[string]string{"bits_per_sample": strconv.Itoa(a.Bits), "sample_frames": strconv.FormatInt(a.Samples, 10)}
 		}
 	default:
-		err = probeImage(ctx, path, &p, opts.OutputValidation)
+		err = probeImage(ctx, path, &p, opts)
 		if err == nil && format == media.GIF && opts.ValidateFrames {
 			err = probeFrameCodec(ctx, path, &p)
 		} else if err == nil && format == media.GIF && !opts.OutputValidation && (opts.Target == "" || opts.Target.Kind() == media.KindVideo) {

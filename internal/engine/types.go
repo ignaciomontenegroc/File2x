@@ -68,6 +68,10 @@ type ConversionOptions struct {
 
 type ProbeOptions struct {
 	Target                  media.Format
+	Width                   int
+	Height                  int
+	Density                 int
+	IconSizes               []int
 	RequireFrames           bool
 	ValidateFrames          bool
 	AllowExternalHyperlinks bool
