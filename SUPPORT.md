@@ -4,7 +4,7 @@ File2X is maintained as an open-source project without a guaranteed response tim
 
 ## Before asking
 
-Check the [README](README.md), [supported formats](docs/SUPPORTED_FORMATS.md), and [managed dependency guide](docs/DEPENDENCIES.md). These commands provide the most useful local evidence:
+Check the [README](README.md), [supported formats](docs/SUPPORTED_FORMATS.md), and [dependency guide](docs/DEPENDENCIES.md). These commands provide useful local evidence.
 
 ```text
 file2x version
@@ -23,7 +23,7 @@ Use the [question form](https://github.com/ignaciomontenegroc/File2x/issues/new?
 
 Use the [bug form](https://github.com/ignaciomontenegroc/File2x/issues/new?template=bug_report.yml) for reproducible incorrect behavior. Search existing issues first and include the smallest safe reproduction you can provide.
 
-Use the [feature form](https://github.com/ignaciomontenegroc/File2x/issues/new?template=feature_request.yml) to describe a user problem or propose a new route, engine, platform, or workflow. A format mentioned by an upstream engine is not automatically a File2X-supported route; new routes need runtime detection, a direct conversion plan, output validation, tests, security review, and documentation.
+Use the [feature form](https://github.com/ignaciomontenegroc/File2x/issues/new?template=feature_request.yml) to describe a user problem or propose a new route, platform, or workflow. Include the file variant and the content that a conversion needs to preserve. New routes need a built-in implementation, runtime detection, output validation, tests, security review, and documentation.
 
 ## Security vulnerabilities
 

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"image/color"
 	"sort"
 	"strings"
 	"time"
@@ -48,6 +49,9 @@ func ParseSpeed(value string) (Speed, error) {
 }
 
 type ConversionOptions struct {
+	IconSizes               []int
+	Background              *color.NRGBA
+	WebPQuality             int
 	Method                  Method
 	Speed                   Speed
 	Duration                float64
@@ -63,6 +67,9 @@ type ConversionOptions struct {
 }
 
 type ProbeOptions struct {
+	Target                  media.Format
+	RequireFrames           bool
+	ValidateFrames          bool
 	AllowExternalHyperlinks bool
 	EPUBHyperlinks          *media.OfficeLinkPolicy
 	OutputValidation        bool
@@ -175,7 +182,7 @@ func (i Inventory) Engine(name string) (EngineInfo, bool) {
 
 func (i Inventory) Paths() []Path {
 	paths := []Path{}
-	for _, route := range Routes() {
+	for _, route := range i.Routes() {
 		if ok, _ := route.Available(i); !ok {
 			continue
 		}
@@ -207,19 +214,25 @@ type Stream struct {
 }
 
 type ProbeInfo struct {
-	Format   media.Format      `json:"format"`
-	Kind     media.Kind        `json:"kind"`
-	Size     int64             `json:"size"`
-	Duration float64           `json:"duration_seconds,omitempty"`
-	Width    int               `json:"width,omitempty"`
-	Height   int               `json:"height,omitempty"`
-	Items    int               `json:"items,omitempty"`
-	Pages    int               `json:"pages,omitempty"`
-	Frames   int               `json:"frames,omitempty"`
-	Layers   int               `json:"layers,omitempty"`
-	Animated bool              `json:"animated,omitempty"`
-	Streams  []Stream          `json:"streams,omitempty"`
-	Metadata map[string]string `json:"metadata,omitempty"`
+	// Keep lossless copy and frame decoder capabilities independent. A
+	// container can be readable for remuxing without a supported decoder.
+	canRemux     bool
+	canTranscode bool
+	Format       media.Format      `json:"format"`
+	Kind         media.Kind        `json:"kind"`
+	Size         int64             `json:"size"`
+	Duration     float64           `json:"duration_seconds,omitempty"`
+	Width        int               `json:"width,omitempty"`
+	Height       int               `json:"height,omitempty"`
+	Orientation  int               `json:"exif_orientation,omitempty"`
+	IconSizes    [][2]int          `json:"icon_sizes,omitempty"`
+	Items        int               `json:"items,omitempty"`
+	Pages        int               `json:"pages,omitempty"`
+	Frames       int               `json:"frames,omitempty"`
+	Layers       int               `json:"layers,omitempty"`
+	Animated     bool              `json:"animated,omitempty"`
+	Streams      []Stream          `json:"streams,omitempty"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
 }
 
 type Adapter interface {

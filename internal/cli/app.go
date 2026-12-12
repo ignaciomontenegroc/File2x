@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,7 +20,6 @@ import (
 	"github.com/ignaciomontenegroc/file2x/internal/deps"
 	"github.com/ignaciomontenegroc/file2x/internal/engine"
 	"github.com/ignaciomontenegroc/file2x/internal/media"
-	processx "github.com/ignaciomontenegroc/file2x/internal/process"
 	"github.com/spf13/cobra"
 )
 
@@ -36,23 +34,22 @@ type versionData struct {
 }
 
 type App struct {
-	out                    io.Writer
-	errOut                 io.Writer
-	build                  BuildInfo
-	json                   bool
-	noProgress             bool
-	timeout                time.Duration
-	root                   *cobra.Command
-	deps                   *deps.Manager
-	settings               *settingsStore
-	registry               *engine.Registry
-	converter              *convertx.Service
-	discoverForInstall     func(context.Context) engine.Inventory
-	invalidateAfterInstall func(...string)
-	installSystemDeps      func(context.Context, []string) ([]deps.SystemInstall, error)
-	runTestSuite           testSuiteRunner
-	updater                selfUpdateRunner
-	initErr                error
+	out        io.Writer
+	errOut     io.Writer
+	build      BuildInfo
+	json       bool
+	noProgress bool
+	timeout    time.Duration
+	root       *cobra.Command
+	settings   *settingsStore
+	registry   interface {
+		Discover(context.Context) engine.Inventory
+		AdapterForRoute(engine.Route, map[string]engine.EngineInfo) engine.Adapter
+	}
+	converter    *convertx.Service
+	runTestSuite testSuiteRunner
+	updater      selfUpdateRunner
+	initErr      error
 }
 
 type envelope struct {
@@ -70,32 +67,12 @@ type errorPayload struct {
 
 func New(out, errOut io.Writer, build BuildInfo) *App {
 	rootPath, rootErr := deps.DefaultRoot()
-	manager := deps.NewManager(rootPath)
-	registryOptions := engine.Options{
-		ManagedSearchDirsProvider: manager.BinDirsFor,
-		Timeout:                   15 * time.Second,
-		TrustProvider: func(name, path string) engine.TrustInfo {
-			trust := manager.ManagedExecutableTrust(name, path)
-			return engine.TrustInfo{
-				Status: string(trust.Status), Receipt: trust.ReceiptPath, Source: trust.Source,
-				Signer: trust.Signer, Verification: trust.Verification, VerificationReceipt: trust.VerificationReceipt,
-				ArtifactSHA256: trust.ArtifactSHA256, Error: trust.Error,
-			}
-		},
-	}
-	if rootErr == nil {
-		registryOptions.CachePath = filepath.Join(rootPath, "cache", "capabilities.json")
-	}
-	registry := engine.NewRegistry(processx.DirectRunner{}, registryOptions)
-	systemInstaller := deps.NewSystemInstaller(processx.DirectRunner{})
+	registry := engine.BuiltinRegistry{}
 	app := &App{
 		out: out, errOut: errOut, build: build, timeout: 5 * time.Minute,
-		deps: manager, settings: newSettingsStore(rootPath), registry: registry, initErr: rootErr,
-		discoverForInstall:     registry.Discover,
-		invalidateAfterInstall: registry.Invalidate,
-		installSystemDeps:      systemInstaller.Install,
-		runTestSuite:           runLocalTestSuite,
-		updater:                newDefaultUpdateRunner(build),
+		settings: newSettingsStore(rootPath), registry: registry, initErr: rootErr,
+		runTestSuite: runLocalTestSuite,
+		updater:      newDefaultUpdateRunner(build),
 	}
 	app.converter = convertx.NewService(registry)
 	app.root = app.newRoot()
@@ -136,10 +113,11 @@ func (a *App) newRoot() *cobra.Command {
 	var jobs, selection, density, width, height int
 	root := &cobra.Command{
 		Use:   "file2x <format> <input> [input...]",
-		Short: "Predictable local file conversion through reviewed runtime engines",
-		Long:  "Convert files with: file2x <output-format> <input-path>. Use the small diagnostic commands to inspect files, formats, or the local engine setup.",
-		Example: `  file2x png photo.heic
-  file2x mp3 recording.wav
+		Short: "Convert files locally with one self-contained executable",
+		Long:  "Convert files with: file2x <output-format> <input-path>. Run file2x formats to list built-in conversions. No conversion programs or downloads are required.",
+		Example: `  file2x png photo.jpg
+  file2x ico logo.svg --icon-sizes 16,32,48,256
+  file2x flac recording.wav
   file2x mp4 video.mov --overwrite`,
 		Args: minArgs(2),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -163,8 +141,11 @@ func (a *App) newRoot() *cobra.Command {
 	root.Flags().BoolVar(&highAssurance, "high-assurance", false, "fail closed when EPUB conversion lacks OS-enforced filesystem or network containment")
 	root.Flags().BoolVar(&allowExternalHyperlinks, "allow-external-hyperlinks", false, "override the saved EPUB hyperlink default for this command without fetching links")
 	policyFlags.bind(root)
-	root.Flags().StringVar(&mode, "mode", string(engine.ModeAuto), "conversion mode: auto, transcode, or copy")
+	root.Flags().StringVar(&mode, "mode", string(engine.ModeAuto), "auto, transcode (decode and encode), or copy (compatible streams only)")
 	root.Flags().StringVar(&speed, "speed", string(engine.SpeedBalanced), "encoding profile: fast, balanced, or quality")
+	root.Flags().Int("webp-quality", 0, "encode lossy WebP at quality 1-100 (omit for lossless WebP)")
+	root.Flags().String("background", "", "set the image background to transparent, a color name or hex (e.g. '#123456'). SVG to PNG keeps transparency by default")
+	root.Flags().String("icon-sizes", "", "create square ICO entries from one image, e.g. 16,32,48,256 (up to 16 distinct sizes from 1 to 256)")
 	root.Flags().IntVar(&jobs, "jobs", 0, "parallel conversions (0 selects a bounded automatic value)")
 	root.Flags().IntVar(&selection, "select", 0, "1-based page, frame, or image item to convert when selection is required")
 	root.Flags().IntVar(&density, "density", 144, "PDF or SVG rasterization density in DPI")
@@ -193,6 +174,31 @@ func (a *App) runConvert(command *cobra.Command, inputs []string, targetValue, o
 	target, err := media.ParseFormat(targetValue)
 	if err != nil {
 		return apperr.Wrap(apperr.KindInvalidInput, "invalid target format", err)
+	}
+	webpQuality, err := command.Flags().GetInt("webp-quality")
+	if err != nil || command.Flags().Changed("webp-quality") && (webpQuality < 1 || webpQuality > 100 || target != media.WebP) {
+		return apperr.New(apperr.KindInvalidInput, "--webp-quality requires WebP output and a value from 1 to 100")
+	}
+	background, err := command.Flags().GetString("background")
+	if err != nil || command.Flags().Changed("background") && strings.TrimSpace(background) == "" {
+		return apperr.New(apperr.KindInvalidInput, "--background requires a color or transparent")
+	}
+	var iconSizes []int
+	if command.Flags().Changed("icon-sizes") {
+		if command.Flags().Changed("width") || command.Flags().Changed("height") {
+			return apperr.New(apperr.KindInvalidInput, "--icon-sizes cannot be combined with --width or --height")
+		}
+		raw, err := command.Flags().GetString("icon-sizes")
+		if err != nil || strings.Count(raw, ",") >= 16 {
+			return apperr.New(apperr.KindInvalidInput, "--icon-sizes accepts up to 16 sizes")
+		}
+		for _, value := range strings.Split(raw, ",") {
+			size, err := strconv.ParseUint(strings.TrimSpace(value), 10, 16)
+			if err != nil {
+				return apperr.New(apperr.KindInvalidInput, "--icon-sizes requires comma-separated integers such as 16,32,48,256")
+			}
+			iconSizes = append(iconSizes, int(size))
+		}
 	}
 	if output != "" && (len(inputs) != 1 || outputDir != "") {
 		return apperr.New(apperr.KindInvalidInput, "--output requires one input and cannot be combined with --output-dir")
@@ -240,7 +246,13 @@ func (a *App) runConvert(command *cobra.Command, inputs []string, targetValue, o
 			return apperr.New(apperr.KindOutputConflict, fmt.Sprintf("multiple inputs resolve to %s", destination))
 		}
 		seen[key] = true
-		plan, planErr := a.converter.Plan(ctx, input, destination, target, convertx.Options{Mode: mode, Speed: speed, Selection: selection, Density: density, Width: width, Height: height, HighAssurance: highAssurance, AllowExternalHyperlinks: allowExternalHyperlinks, ExternalHyperlinksExplicit: externalHyperlinksExplicit, OfficeLinks: policies.Office, EPUBLinks: &policies.EPUB, SVGLinks: policies.SVG})
+		plan, planErr := a.converter.Plan(ctx, input, destination, target, convertx.Options{
+			Mode: mode, Speed: speed, WebPQuality: webpQuality, Background: background,
+			Selection: selection, Density: density, Width: width, Height: height, IconSizes: iconSizes,
+			HighAssurance: highAssurance, AllowExternalHyperlinks: allowExternalHyperlinks,
+			ExternalHyperlinksExplicit: externalHyperlinksExplicit, OfficeLinks: policies.Office,
+			EPUBLinks: &policies.EPUB, SVGLinks: policies.SVG,
+		})
 		if planErr != nil {
 			return planErr
 		}
@@ -363,7 +375,7 @@ func automaticJobs(plans []convertx.Plan) int {
 }
 
 func (a *App) formatsCommand() *cobra.Command {
-	return &cobra.Command{Use: "formats", Short: "Report runtime-supported directed conversion routes", Args: exactArgs(0), RunE: func(command *cobra.Command, _ []string) error {
+	return &cobra.Command{Use: "formats", Short: "List built-in conversions and their limitations", Args: exactArgs(0), RunE: func(command *cobra.Command, _ []string) error {
 		ctx, cancel, err := a.operationContext(command.Context())
 		if err != nil {
 			return err
@@ -408,6 +420,10 @@ func (a *App) infoCommand() *cobra.Command {
 		path, err := filepath.Abs(args[0])
 		if err != nil {
 			return apperr.Wrap(apperr.KindInvalidInput, "cannot resolve input", err)
+		}
+		st, err := os.Lstat(path)
+		if err != nil || !st.Mode().IsRegular() {
+			return apperr.Wrap(apperr.KindInvalidInput, "input must be a regular file", err)
 		}
 		detection, err := media.DetectWithOptions(path, media.DetectOptions{Office: policies.Office, SVG: policies.SVG, EPUB: media.EPUBPreflightOptions{Hyperlinks: &policies.EPUB}})
 		if err != nil {
@@ -462,13 +478,13 @@ func (a *App) infoCommand() *cobra.Command {
 			}
 			return result, err
 		}
-		for _, route := range engine.Routes() {
+		for _, route := range inventory.Routes() {
 			if route.From != detection.Format {
 				continue
 			}
 			ok, reason := route.Available(inventory)
 			limitations := append([]string(nil), route.Limitations...)
-			if !ok && route.To == media.WebM {
+			if !ok && route.To == media.WebM && route.Steps[0].Engine == engine.FFmpeg {
 				if canProbe, _ := route.AvailableForProbe(inventory); canProbe {
 					input, err := probeRoute(route)
 					if err != nil {
@@ -480,6 +496,15 @@ func (a *App) infoCommand() *cobra.Command {
 					if canCopy && reason != "" {
 						limitations = append(limitations, reason)
 					}
+				}
+			}
+			if ok && route.EngineName() == engine.Builtin {
+				input, err := probeRoute(route)
+				if err != nil {
+					return err
+				}
+				if _, err := engine.BuiltinMethod(input, route.To, engine.ModeAuto, false); err != nil {
+					ok, reason = false, err.Error()
 				}
 			}
 			if ok {
@@ -512,6 +537,10 @@ func (a *App) infoCommand() *cobra.Command {
 			return a.writeJSON(envelope{OK: true, Command: "info", Data: data})
 		}
 		_, _ = fmt.Fprintf(a.out, "Path: %s\nType: %s/%s\nEngine: %s\nTargets: %s\n", path, detection.Kind, detection.Format, engineName, joinFormats(targets))
+		writeMediaDetails(a.out, probe)
+		if len(detection.Features) > 0 {
+			fmt.Fprintln(a.out, "Features:", strings.Join(detection.Features, ", "))
+		}
 		writePolicy(a.out, policies)
 		for _, route := range availableRoutes {
 			_, _ = fmt.Fprintf(a.out, "Route: %s -> %s via %s (selection=%s)\n", route.From, route.To, route.Engine, route.Selection)
@@ -527,6 +556,43 @@ func (a *App) infoCommand() *cobra.Command {
 	command.Flags().BoolVar(&allowExternalHyperlinks, "allow-external-hyperlinks", false, "override the saved EPUB hyperlink default for this command without fetching links")
 	policyFlags.bind(command)
 	return command
+}
+
+func writeMediaDetails(out io.Writer, p engine.ProbeInfo) {
+	if p.Size > 0 {
+		fmt.Fprintf(out, "Size: %d bytes\n", p.Size)
+	}
+	if p.Width > 0 && p.Height > 0 {
+		fmt.Fprintf(out, "Dimensions: %d x %d pixels\n", p.Width, p.Height)
+	}
+	if p.Orientation > 1 {
+		fmt.Fprintf(out, "EXIF orientation: %d (applied automatically)\n", p.Orientation)
+	}
+	if p.Pages > 0 {
+		fmt.Fprintf(out, "Pages: %d\n", p.Pages)
+	}
+	if p.Frames > 0 {
+		fmt.Fprintf(out, "Frames: %d\n", p.Frames)
+	}
+	if p.Layers > 0 {
+		fmt.Fprintf(out, "Layers: %d\n", p.Layers)
+	}
+	for i, size := range p.IconSizes {
+		fmt.Fprintf(out, "Icon %d: %d x %d pixels\n", i+1, size[0], size[1])
+	}
+	if p.Duration > 0 {
+		fmt.Fprintf(out, "Duration: %.3f s\n", p.Duration)
+	}
+	for _, stream := range p.Streams {
+		fmt.Fprintf(out, "Stream: %s %s", stream.Type, stream.Codec)
+		if stream.SampleRate != "" {
+			fmt.Fprintf(out, ", %s Hz", stream.SampleRate)
+		}
+		if stream.Channels > 0 {
+			fmt.Fprintf(out, ", channels=%d", stream.Channels)
+		}
+		fmt.Fprintln(out)
+	}
 }
 
 const externalHyperlinkSetting = "epub.allow-external-hyperlinks"
@@ -613,66 +679,26 @@ type doctorReport struct {
 }
 
 func (a *App) doctorCommand() *cobra.Command {
-	return &cobra.Command{Use: "doctor", Short: "Diagnose engines, capabilities, and security configuration", Args: exactArgs(0), RunE: func(command *cobra.Command, _ []string) error {
+	return &cobra.Command{Use: "doctor", Short: "Check built-in conversions and platform support", Args: exactArgs(0), RunE: func(command *cobra.Command, _ []string) error {
 		ctx, cancel, err := a.operationContext(command.Context())
 		if err != nil {
 			return err
 		}
 		defer cancel()
 		inventory := a.registry.Discover(ctx)
-		status, err := a.deps.Status()
-		if err != nil {
-			return apperr.Wrap(apperr.KindDependency, "cannot inspect managed dependencies", err)
-		}
-		audits := a.deps.AuditAll(dependencyEvidence(inventory))
 		report := doctorReport{
 			Healthy:          len(inventory.Paths()) > 0,
 			Engines:          inventory.Engines,
 			Routes:           inventory.Paths(),
-			Dependencies:     status,
-			DependencyAudits: audits,
-			Security:         []string{"engines are invoked directly without a shell", "outputs are validated in restricted temporary directories", "OOXML, compound documents, SVG, EPUB, PDF, and file signatures are inspected before routing", "macro-bearing Office files, active EPUB content, remote resources, and SVG external resources are rejected", "LibreOffice and Calibre use isolated per-conversion state", "Calibre is accepted only from a fully verified managed receipt at stable version 9.18.0 or newer", "managed engine integrity and repository review state are audited before use", "ImageMagick and MuPDF receive bounded resource arguments", "FFmpeg and ffprobe allow only the file protocol and an explicit signature demuxer", "FFmpeg and LibreOffice outputs are bounded by disk caps", "system engines below the reviewed minimum versions produce doctor warnings", "the Calibre transaction is not an OS sandbox and high-assurance EPUB mode fails closed without filesystem and network containment"},
-			CapabilityGaps:   capabilityGaps(inventory),
-			Remediation:      []string{},
-		}
-		for _, item := range inventory.Engines {
-			if !item.Available {
-				report.Remediation = append(report.Remediation, remediation(item.Name))
-			}
-		}
-		for _, audit := range audits {
-			if audit.Status == deps.AuditBlocked {
-				report.Healthy = false
-				report.Remediation = append(report.Remediation, fmt.Sprintf("Remove or reinstall the blocked File2X-managed %s build.", audit.Engine))
-			}
-			for _, finding := range audit.Findings {
-				if finding.Status == deps.AuditWarning && (finding.Check == "minimum_recommended" || finding.Check == "unfixed_advisory") {
-					report.Remediation = append(report.Remediation, finding.Message)
-				}
-			}
+			Dependencies:     builtinStatus(),
+			DependencyAudits: []deps.AuditReport{},
+			Security:         []string{"Conversions run in process without external programs or downloads", "File signatures and document permissions are checked before conversion", "Outputs are validated before publication"},
+			CapabilityGaps:   capabilityGaps(inventory), Remediation: []string{},
 		}
 		if a.json {
 			return a.writeJSON(envelope{OK: true, Command: "doctor", Data: report})
 		}
-		for _, item := range report.Engines {
-			if item.Available {
-				_, _ = fmt.Fprintf(a.out, "%s: %s\n  %s\n", item.Name, item.Path, item.Version)
-				if item.Trust != "" {
-					_, _ = fmt.Fprintf(a.out, "  trust=%s receipt=%s signer=%s verification=%s verification_receipt=%s\n", item.Trust, item.Receipt, item.Signer, item.Verification, item.VerificationReceipt)
-				}
-				if item.Recommendation != "" {
-					_, _ = fmt.Fprintln(a.out, "  Recommendation:", item.Recommendation)
-				}
-			} else {
-				_, _ = fmt.Fprintf(a.out, "%s: unavailable (%s)\n", item.Name, item.Error)
-				if item.Path != "" || item.Trust != "" {
-					_, _ = fmt.Fprintf(a.out, "  path=%s version=%s trust=%s receipt=%s signer=%s verification=%s verification_receipt=%s\n", item.Path, item.Version, item.Trust, item.Receipt, item.Signer, item.Verification, item.VerificationReceipt)
-				}
-			}
-		}
-		for _, audit := range audits {
-			writeAuditHuman(a.out, audit)
-		}
+		_, _ = fmt.Fprintf(a.out, "File2X has %d built-in conversions on %s/%s. No external conversion programs required.\n", len(report.Routes), runtime.GOOS, runtime.GOARCH)
 		for _, gap := range report.CapabilityGaps {
 			_, _ = fmt.Fprintln(a.out, "Capability gap:", gap)
 		}
@@ -692,7 +718,7 @@ func capabilityGaps(inventory engine.Inventory) []string {
 			continue
 		}
 	}
-	for _, route := range engine.Routes() {
+	for _, route := range inventory.Routes() {
 		if ok, reason := route.Available(inventory); !ok {
 			reasonCounts[reason]++
 		}
@@ -704,13 +730,18 @@ func capabilityGaps(inventory engine.Inventory) []string {
 	return gaps
 }
 
+func builtinStatus() deps.Status {
+	return deps.Status{Platform: runtime.GOOS + "/" + runtime.GOARCH, Managed: []deps.Receipt{}, BinDirs: []string{}, Audits: []deps.AuditReport{}, Guidance: "All conversion code is included in File2X. No additional programs are required."}
+}
+
 func (a *App) depsCommand() *cobra.Command {
-	parent := &cobra.Command{Use: "deps", Short: "Manage and audit File2X engine installations", Args: exactArgs(0)}
-	parent.AddCommand(&cobra.Command{Use: "status", Args: exactArgs(0), RunE: func(command *cobra.Command, _ []string) error {
-		status, err := a.deps.Status()
-		if err != nil {
-			return apperr.Wrap(apperr.KindDependency, "cannot inspect dependencies", err)
+	parent := &cobra.Command{Use: "deps", Short: "Inspect built-in conversion support", RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return apperr.New(apperr.KindInvalidInput, "File2X includes its converters. Use 'file2x deps status' to inspect them.")
 		}
+		return cmd.Help()
+	}}
+	parent.AddCommand(&cobra.Command{Use: "status", Short: "Show the platform and built-in formats", Args: exactArgs(0), RunE: func(command *cobra.Command, _ []string) error {
 		ctx, cancel, err := a.operationContext(command.Context())
 		if err != nil {
 			return err
@@ -721,223 +752,14 @@ func (a *App) depsCommand() *cobra.Command {
 			deps.Status
 			Engines []engine.EngineInfo `json:"engines"`
 			Paths   []engine.Path       `json:"paths"`
-		}{Status: status, Engines: inventory.Engines, Paths: inventory.Paths()}
+		}{builtinStatus(), inventory.Engines, inventory.Paths()}
 		if a.json {
 			return a.writeJSON(envelope{OK: true, Command: "deps status", Data: data})
 		}
-		_, _ = fmt.Fprintf(a.out, "Managed root: %s\nPlatform: %s\n", status.Root, status.Platform)
-		for _, receipt := range status.Managed {
-			_, _ = fmt.Fprintf(a.out, "%s %s (%s)\n", receipt.Engine, receipt.Version, receipt.Source)
-		}
-		for _, audit := range status.Audits {
-			writeAuditHuman(a.out, audit)
-		}
-		for _, item := range inventory.Engines {
-			if item.Available {
-				_, _ = fmt.Fprintf(a.out, "Runtime %s: %s\n", item.Name, item.Version)
-			} else {
-				_, _ = fmt.Fprintf(a.out, "Runtime %s: unavailable (%s)\n", item.Name, item.Error)
-			}
-			if item.Name == engine.Calibre {
-				_, _ = fmt.Fprintf(a.out, "  path=%s version=%s trust=%s receipt=%s signer=%s verification=%s verification_receipt=%s\n", item.Path, item.Version, item.Trust, item.Receipt, item.Signer, item.Verification, item.VerificationReceipt)
-			}
-		}
-		_, _ = fmt.Fprintf(a.out, "Available directed routes: %d\n", len(data.Paths))
-		if status.Guidance != "" {
-			_, _ = fmt.Fprintln(a.out, status.Guidance)
-		}
-		return nil
-	}})
-
-	parent.AddCommand(&cobra.Command{Use: "audit [ffmpeg|imagemagick|mupdf|libreoffice|calibre]", Short: "Verify integrity, provenance, and repository review state", Args: cobra.MaximumNArgs(1), RunE: func(command *cobra.Command, args []string) error {
-		ctx, cancel, err := a.operationContext(command.Context())
-		if err != nil {
-			return err
-		}
-		defer cancel()
-		inventory := a.registry.Discover(ctx)
-		evidence := dependencyEvidence(inventory)
-		var reports []deps.AuditReport
-		if len(args) == 0 {
-			reports = a.deps.AuditAll(evidence)
-		} else {
-			name := strings.ToLower(args[0])
-			switch name {
-			case engine.FFmpeg, engine.ImageMagick, engine.MuPDF, engine.LibreOffice, engine.Calibre:
-				reports = []deps.AuditReport{a.deps.Audit(name, evidence[name])}
-			default:
-				return apperr.New(apperr.KindInvalidInput, "dependency audit supports ffmpeg, imagemagick, mupdf, libreoffice, or calibre")
-			}
-		}
-		if a.json {
-			return a.writeJSON(envelope{OK: true, Command: "deps audit", Data: reports})
-		}
-		for _, report := range reports {
-			writeAuditHuman(a.out, report)
-		}
-		return nil
-	}})
-
-	var manifestPath string
-	install := &cobra.Command{
-		Use:   "install [ffmpeg|imagemagick|mupdf|libreoffice|calibre]",
-		Short: "Install missing standard engines, or one named engine",
-		Long:  "Without an engine name, install missing ImageMagick, FFmpeg, MuPDF, and LibreOffice through the platform package manager. Calibre is opt-in and requires `file2x deps install calibre` using the built-in pinned artifact.",
-		Args:  cobra.MaximumNArgs(1),
-		RunE: func(command *cobra.Command, args []string) error {
-			ctx, cancel, err := a.operationContext(command.Context())
-			if err != nil {
-				return err
-			}
-			defer cancel()
-			report, err := a.installDependencies(ctx, args, manifestPath)
-			if err != nil {
-				return err
-			}
-			if a.json {
-				return a.writeJSON(envelope{OK: true, Command: "deps install", Data: report})
-			}
-			for _, receipt := range report.Managed {
-				_, _ = fmt.Fprintf(a.out, "Installed %s %s from %s with File2X verification\n", receipt.Engine, receipt.Version, receipt.Source)
-			}
-			for _, item := range report.System {
-				_, _ = fmt.Fprintf(a.out, "Installed %s with %s package %s\n", item.Engine, item.Manager, item.Package)
-			}
-			if len(report.AlreadyAvailable) > 0 {
-				_, _ = fmt.Fprintf(a.out, "Already available: %s\n", strings.Join(report.AlreadyAvailable, ", "))
-			}
-			for _, item := range report.Verified {
-				_, _ = fmt.Fprintf(a.out, "Verified %s: %s\n", item.Name, item.Version)
-			}
-			if len(report.Managed) == 0 && len(report.System) == 0 {
-				_, _ = fmt.Fprintln(a.out, "All requested dependencies are already available.")
-			}
-			return nil
-		},
-	}
-	install.Flags().StringVar(&manifestPath, "manifest", "", "explicit reviewed pinned manifest for FFmpeg or ImageMagick")
-	parent.AddCommand(install)
-	parent.AddCommand(&cobra.Command{Use: "remove <ffmpeg|imagemagick|calibre>", Args: exactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		name := strings.ToLower(args[0])
-		if err := a.deps.Remove(name); err != nil {
-			return err
-		}
-		data := map[string]string{"removed": name}
-		if a.json {
-			return a.writeJSON(envelope{OK: true, Command: "deps remove", Data: data})
-		}
-		_, _ = fmt.Fprintln(a.out, "Removed File2X-owned", name)
+		_, _ = fmt.Fprintf(a.out, "Platform: %s\n%s\nAvailable directed routes: %d\n", data.Platform, data.Guidance, len(data.Paths))
 		return nil
 	}})
 	return parent
-}
-
-type dependencyInstallReport struct {
-	Managed          []deps.Receipt       `json:"managed"`
-	System           []deps.SystemInstall `json:"system"`
-	AlreadyAvailable []string             `json:"already_available"`
-	Verified         []engine.EngineInfo  `json:"verified"`
-}
-
-func (a *App) installDependencies(ctx context.Context, args []string, manifestPath string) (dependencyInstallReport, error) {
-	report := dependencyInstallReport{
-		Managed: []deps.Receipt{}, System: []deps.SystemInstall{},
-		AlreadyAvailable: []string{}, Verified: []engine.EngineInfo{},
-	}
-	all := []string{engine.ImageMagick, engine.FFmpeg, engine.MuPDF, engine.LibreOffice}
-	requested := append([]string(nil), all...)
-	if len(args) == 1 {
-		name := strings.ToLower(args[0])
-		if !slices.Contains(append(append([]string(nil), all...), engine.Calibre), name) {
-			return report, apperr.New(apperr.KindInvalidInput, "dependency installation supports ffmpeg, imagemagick, mupdf, libreoffice, or calibre")
-		}
-		requested = []string{name}
-	} else {
-		inventory := a.discoverForInstall(ctx)
-		requested = []string{}
-		for _, name := range all {
-			item, found := inventory.Engine(name)
-			if found && item.Available {
-				report.AlreadyAvailable = append(report.AlreadyAvailable, name)
-				continue
-			}
-			requested = append(requested, name)
-		}
-	}
-	if len(requested) == 0 {
-		sort.Strings(report.AlreadyAvailable)
-		return report, nil
-	}
-
-	systemRequested := []string{}
-	for _, name := range requested {
-		if name == engine.Calibre {
-			if manifestPath != "" {
-				return report, apperr.New(apperr.KindCalibreUntrusted, "Calibre installation rejects local manifests; use a repository-pinned official signature or verified package-manager receipt")
-			}
-			receipt, err := a.deps.Install(ctx, name, "")
-			if err != nil {
-				return report, err
-			}
-			report.Managed = append(report.Managed, receipt)
-			continue
-		}
-		if manifestPath != "" && (name == engine.FFmpeg || name == engine.ImageMagick) {
-			receipt, err := a.deps.Install(ctx, name, manifestPath)
-			if err != nil {
-				return report, err
-			}
-			report.Managed = append(report.Managed, receipt)
-			continue
-		}
-		systemRequested = append(systemRequested, name)
-	}
-	if len(systemRequested) > 0 {
-		installed, err := a.installSystemDeps(ctx, systemRequested)
-		if err != nil {
-			return report, err
-		}
-		report.System = append(report.System, installed...)
-	}
-
-	a.invalidateAfterInstall(requested...)
-	inventory := a.discoverForInstall(ctx)
-	missing := []string{}
-	for _, name := range requested {
-		item, found := inventory.Engine(name)
-		if !found || !item.Available {
-			missing = append(missing, name)
-			continue
-		}
-		report.Verified = append(report.Verified, item)
-	}
-	if len(missing) > 0 {
-		return report, apperr.New(apperr.KindDependency, "installation finished but File2X could not detect: "+strings.Join(missing, ", "))
-	}
-	sort.Strings(report.AlreadyAvailable)
-	sort.Slice(report.Verified, func(i, j int) bool { return report.Verified[i].Name < report.Verified[j].Name })
-	return report, nil
-}
-func dependencyEvidence(inventory engine.Inventory) map[string]deps.ExternalEngine {
-	evidence := map[string]deps.ExternalEngine{}
-	for _, item := range inventory.Engines {
-		if !item.Available && item.Path == "" {
-			continue
-		}
-		evidence[item.Name] = deps.ExternalEngine{Path: item.Path, Version: item.Version, Managed: item.Managed}
-	}
-	return evidence
-}
-
-func writeAuditHuman(out io.Writer, report deps.AuditReport) {
-	version := report.Version
-	if version == "" {
-		version = "not detected"
-	}
-	_, _ = fmt.Fprintf(out, "Audit %s %s: %s\n", report.Engine, version, report.Status)
-	for _, finding := range report.Findings {
-		_, _ = fmt.Fprintf(out, "  [%s] %s: %s\n", finding.Status, finding.Check, finding.Message)
-	}
 }
 
 func (a *App) versionCommand() *cobra.Command {
@@ -1013,19 +835,4 @@ func samePath(first, second string) bool {
 		return strings.EqualFold(firstAbs, secondAbs)
 	}
 	return firstAbs == secondAbs
-}
-func remediation(name string) string {
-	if name == engine.Calibre {
-		return "Install the latest stable Calibre from an official signed distribution, then create a File2X verified managed receipt; PATH installs remain untrusted."
-	}
-	switch runtime.GOOS {
-	case "windows":
-		return fmt.Sprintf("Run file2x deps install %s to use Scoop.", name)
-	case "darwin":
-		return fmt.Sprintf("Run file2x deps install %s to use Homebrew.", name)
-	case "linux":
-		return fmt.Sprintf("Run file2x deps install %s to use the detected Linux package manager.", name)
-	default:
-		return fmt.Sprintf("Install a compatible system %s.", name)
-	}
 }

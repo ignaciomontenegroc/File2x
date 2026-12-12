@@ -214,8 +214,6 @@ func detectSignature(b []byte) Format {
 	case len(b) >= 4 && bytes.Equal(b[:4], []byte{'P', 'K', 3, 4}):
 		// Inspect the ZIP container before considering SVG text in its entries.
 		return ""
-	case looksLikeSVG(b):
-		return SVG
 	case len(b) >= 3 && bytes.Equal(b[:3], []byte{0xff, 0xd8, 0xff}):
 		return JPG
 	case len(b) >= 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP":
@@ -242,7 +240,7 @@ func detectSignature(b []byte) Format {
 	case len(b) >= 2 && b[0] == 0xff && b[1]&0xe0 == 0xe0:
 		return MP3
 	case len(b) >= 4 && bytes.Equal(b[:4], []byte{0x1a, 0x45, 0xdf, 0xa3}):
-		if bytes.Contains(bytes.ToLower(b), []byte("webm")) {
+		if webmDocType(b[4:]) {
 			return WebM
 		}
 		return MKV
@@ -252,6 +250,8 @@ func detectSignature(b []byte) Format {
 		return MPG
 	case len(b) >= 12 && string(b[4:8]) == "ftyp":
 		return detectISOBrand(b)
+	case looksLikeSVG(b):
+		return SVG
 	default:
 		return ""
 	}
@@ -268,34 +268,98 @@ func looksLikeSVG(b []byte) bool {
 	return bytes.HasPrefix(prefix, []byte("<svg")) || bytes.Contains(prefix, []byte("<svg ")) || bytes.Contains(prefix, []byte("<svg>"))
 }
 
+// Only DocType in the EBML header identifies WebM. A codec tag, title or
+// arbitrary frame payload can contain the word "webm" in a Matroska file.
+func webmDocType(b []byte) bool {
+	size, n := ebmlNumber(b, false)
+	if n == 0 || size > uint64(len(b)-n) {
+		return false
+	}
+	b = b[n : n+int(size)]
+	for len(b) != 0 {
+		id, n := ebmlNumber(b, true)
+		if n == 0 || n > 4 {
+			return false
+		}
+		b = b[n:]
+		size, n := ebmlNumber(b, false)
+		if n == 0 || size > uint64(len(b)-n) {
+			return false
+		}
+		b = b[n:]
+		if id == 0x4282 {
+			return string(bytes.TrimRight(b[:int(size)], "\x00")) == "webm"
+		}
+		b = b[int(size):]
+	}
+	return false
+}
+
+func ebmlNumber(b []byte, id bool) (uint64, int) {
+	if len(b) == 0 || b[0] == 0 {
+		return 0, 0
+	}
+	mask, n := byte(0x80), 1
+	for b[0]&mask == 0 {
+		mask >>= 1
+		n++
+	}
+	if n > len(b) {
+		return 0, 0
+	}
+	v := b[0]
+	if !id {
+		v &^= mask
+	}
+	value := uint64(v)
+	for _, next := range b[1:n] {
+		value = value<<8 | uint64(next)
+	}
+	return value, n
+}
+
 func detectISOBrand(b []byte) Format {
-	boxLen := int(binary.BigEndian.Uint32(b[:4]))
-	if boxLen <= 8 || boxLen > len(b) {
-		boxLen = len(b)
+	// Read the major brand and aligned compatible brands in ftyp only.
+	// Neither the numeric minor version nor following boxes are brands.
+	end := uint64(binary.BigEndian.Uint32(b))
+	start := 8
+	if end == 1 {
+		if len(b) < 16 {
+			return ""
+		}
+		end = binary.BigEndian.Uint64(b[8:])
+		start = 16
+	} else if end == 0 {
+		end = uint64(len(b))
 	}
-	brands := string(b[8:boxLen])
-	for _, brand := range []string{"avif", "avis"} {
-		if strings.Contains(brands, brand) {
+	if end < uint64(start+8) || end > uint64(len(b)) || end%4 != 0 {
+		return ""
+	}
+	best := MP4
+	for i := start; i < int(end); i += 4 {
+		if i == start+4 {
+			continue
+		}
+		switch string(b[i : i+4]) {
+		case "avif", "avis":
 			return AVIF
+		case "heic", "heix", "hevc", "hevx":
+			best = HEIC
+		case "mif1", "msf1":
+			if best != HEIC {
+				best = HEIF
+			}
+		case "M4A ", "M4B ", "M4P ":
+			if best == MP4 || best == MOV {
+				best = M4A
+			}
+		case "qt  ":
+			if best == MP4 {
+				best = MOV
+			}
 		}
 	}
-	for _, brand := range []string{"heic", "heix", "hevc", "hevx"} {
-		if strings.Contains(brands, brand) {
-			return HEIC
-		}
-	}
-	for _, brand := range []string{"mif1", "msf1"} {
-		if strings.Contains(brands, brand) {
-			return HEIF
-		}
-	}
-	if strings.Contains(brands, "M4A ") || strings.Contains(brands, "M4B ") || strings.Contains(brands, "M4P ") {
-		return M4A
-	}
-	if strings.Contains(brands, "qt  ") {
-		return MOV
-	}
-	return MP4
+	return best
 }
 
 func readZipEntry(entry *zip.File, limit int64) ([]byte, error) {

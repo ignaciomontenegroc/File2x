@@ -1,4 +1,13 @@
-# PDF backend decision
+# PDF conversion
+
+File2X generates image PDFs in `internal/imagepdf` and searchable document PDFs in `internal/nativedoc`. The CLI validates outputs in process. A page containing a single full-page image can use the lossless extraction path, including transparency masks. Other supported pages use the renderer for text, paths, multiple images, cropping and rotation. This includes previews of supported searchable documents created by File2X. The renderer uses approximate letter shapes and has [format and resource limits](SUPPORTED_FORMATS.md).
+
+Use `file2x png report.pdf --select 2 --density 144` for the second page. The reader checks the whole document and may reject a file if another page has unsupported features. The document writer validates its own output separately from rendering.
+
+## Historical implementation
+
+The following decision describes the old MuPDF integration, retained only for source-level reference tests.
+
 
 Decision date: 2026-07-22
 

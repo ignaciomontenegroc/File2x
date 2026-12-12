@@ -146,7 +146,7 @@ func TestRootHelpDocumentsFormatFirstShortcut(t *testing.T) {
 	if err := app.Execute(context.Background(), []string{"--help"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "file2x png photo.heic") {
+	if !strings.Contains(output.String(), "file2x png photo.jpg") {
 		t.Fatalf("shortcut missing from help:\n%s", output.String())
 	}
 	if strings.Contains(output.String(), "file2x convert") {
@@ -162,19 +162,13 @@ func TestRootHelpDocumentsFormatFirstShortcut(t *testing.T) {
 	}
 }
 
-func TestDependencyInstallHelpScopesDefaultSetAndCalibre(t *testing.T) {
-	var output bytes.Buffer
-	app := New(&output, &bytes.Buffer{}, BuildInfo{})
-	if err := app.Execute(context.Background(), []string{"deps", "install", "--help"}); err != nil {
-		t.Fatal(err)
-	}
-	for _, text := range []string{
-		"ImageMagick, FFmpeg, MuPDF, and LibreOffice",
-		"Calibre is opt-in",
-		"file2x deps install calibre",
-	} {
-		if !strings.Contains(output.String(), text) {
-			t.Fatalf("dependency install help omitted %q:\n%s", text, output.String())
+func TestNoEngineInstaller(t *testing.T) {
+	t.Setenv("FILE2X_HOME", t.TempDir())
+	for _, action := range []string{"install", "remove", "audit"} {
+		out := &bytes.Buffer{}
+		app := New(out, &bytes.Buffer{}, BuildInfo{})
+		if err := app.Execute(context.Background(), []string{"deps", action, "--json"}); err == nil || !strings.Contains(out.String(), `"ok":false`) {
+			t.Fatalf("unexpected engine management command %q: %s", action, out)
 		}
 	}
 }
@@ -601,111 +595,11 @@ func TestDependencyStatusCommandIsRegisteredAndUsesStableArrays(t *testing.T) {
 	if response.Command != "deps status" || response.Data.Managed == nil || response.Data.BinDirs == nil || response.Data.Audits == nil {
 		t.Fatalf("unexpected dependency status contract: %s", output.String())
 	}
-	calibreReported := false
-	for _, item := range response.Data.Engines {
-		if item["name"] != engine.Calibre {
-			continue
-		}
-		calibreReported = true
-		for _, field := range []string{"path", "version", "trust", "receipt"} {
-			if _, exists := item[field]; !exists {
-				t.Fatalf("Calibre dependency status omitted %q: %s", field, output.String())
-			}
-		}
-	}
-	if !calibreReported {
-		t.Fatalf("dependency status omitted Calibre: %s", output.String())
+	if len(response.Data.Engines) != 1 || response.Data.Engines[0]["name"] != engine.Builtin || len(response.Data.Managed)+len(response.Data.BinDirs)+len(response.Data.Audits) != 0 {
+		t.Fatalf("unexpected external dependencies: %s", output.String())
 	}
 }
 
-func TestDependencyInstallWithoutNameInstallsEveryMissingEngine(t *testing.T) {
-	t.Setenv("FILE2X_HOME", t.TempDir())
-	var output bytes.Buffer
-	app := New(&output, &bytes.Buffer{}, BuildInfo{})
-	allAvailable := engine.Inventory{Engines: []engine.EngineInfo{
-		{Name: engine.ImageMagick, Available: true, Version: "image"},
-		{Name: engine.FFmpeg, Available: true, Version: "video"},
-		{Name: engine.MuPDF, Available: true, Version: "pdf"},
-		{Name: engine.LibreOffice, Available: true, Version: "office"},
-	}}
-	initial := engine.Inventory{Engines: append([]engine.EngineInfo(nil), allAvailable.Engines...)}
-	initial.Engines[3] = engine.EngineInfo{Name: engine.LibreOffice, Error: "not found"}
-	discoveries := 0
-	app.discoverForInstall = func(context.Context) engine.Inventory {
-		discoveries++
-		if discoveries == 1 {
-			return initial
-		}
-		return allAvailable
-	}
-	var requested []string
-	app.installSystemDeps = func(_ context.Context, names []string) ([]deps.SystemInstall, error) {
-		requested = append(requested, names...)
-		return []deps.SystemInstall{{Engine: engine.LibreOffice, Manager: "scoop", Package: "extras/libreoffice"}}, nil
-	}
-	var invalidated []string
-	app.invalidateAfterInstall = func(names ...string) { invalidated = append(invalidated, names...) }
-
-	if err := app.Execute(context.Background(), []string{"deps", "install", "--json"}); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(requested, []string{engine.LibreOffice}) || !slices.Equal(invalidated, requested) {
-		t.Fatalf("requested = %#v, invalidated = %#v", requested, invalidated)
-	}
-	var response struct {
-		Command string                  `json:"command"`
-		Data    dependencyInstallReport `json:"data"`
-	}
-	if err := json.Unmarshal(output.Bytes(), &response); err != nil {
-		t.Fatalf("invalid JSON: %s", output.String())
-	}
-	if response.Command != "deps install" || len(response.Data.System) != 1 ||
-		response.Data.System[0].Engine != engine.LibreOffice || len(response.Data.Verified) != 1 ||
-		!slices.Equal(response.Data.AlreadyAvailable, []string{"ffmpeg", "imagemagick", "mupdf"}) {
-		t.Fatalf("unexpected install report: %s", output.String())
-	}
-}
-
-func TestDependencyInstallWithoutNameSkipsCompleteSetup(t *testing.T) {
-	t.Setenv("FILE2X_HOME", t.TempDir())
-	var output bytes.Buffer
-	app := New(&output, &bytes.Buffer{}, BuildInfo{})
-	app.discoverForInstall = func(context.Context) engine.Inventory {
-		return engine.Inventory{Engines: []engine.EngineInfo{
-			{Name: engine.ImageMagick, Available: true}, {Name: engine.FFmpeg, Available: true},
-			{Name: engine.MuPDF, Available: true}, {Name: engine.LibreOffice, Available: true},
-		}}
-	}
-	app.installSystemDeps = func(context.Context, []string) ([]deps.SystemInstall, error) {
-		t.Fatal("installer called for a complete setup")
-		return nil, nil
-	}
-	if err := app.Execute(context.Background(), []string{"deps", "install"}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "All requested dependencies are already available.") {
-		t.Fatalf("unexpected output: %s", output.String())
-	}
-}
-
-func TestDependencyInstallAcceptsEveryEngineName(t *testing.T) {
-	for _, name := range []string{engine.ImageMagick, engine.FFmpeg, engine.MuPDF, engine.LibreOffice} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv("FILE2X_HOME", t.TempDir())
-			app := New(&bytes.Buffer{}, &bytes.Buffer{}, BuildInfo{})
-			app.installSystemDeps = func(_ context.Context, names []string) ([]deps.SystemInstall, error) {
-				return []deps.SystemInstall{{Engine: names[0], Manager: "test", Package: names[0]}}, nil
-			}
-			app.invalidateAfterInstall = func(...string) {}
-			app.discoverForInstall = func(context.Context) engine.Inventory {
-				return engine.Inventory{Engines: []engine.EngineInfo{{Name: name, Available: true}}}
-			}
-			if err := app.Execute(context.Background(), []string{"deps", "install", name}); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
 func TestAutomaticJobsKeepsVideoSerialAndBoundsOtherMedia(t *testing.T) {
 	plansOf := func(kinds ...media.Kind) []convertx.Plan {
 		plans := make([]convertx.Plan, len(kinds))
