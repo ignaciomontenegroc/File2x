@@ -1,6 +1,7 @@
 package media
 
 import (
+	"encoding/base64"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -11,6 +12,8 @@ import (
 
 const svgNamespace = "http://www.w3.org/2000/svg"
 const xlinkNamespace = "http://www.w3.org/1999/xlink"
+const c2paNamespace = "http://c2pa.org/manifest"
+const C2PAManifest = "c2pa_manifest"
 
 func inspectSVG(path string) ([]string, []string, error) {
 	return inspectSVGWithOptions(path, nil)
@@ -52,9 +55,30 @@ func inspectSVGWithOptions(path string, policy *OfficeLinkPolicy) ([]string, []s
 	}
 	styleDepth, hyperlinks := 0, 0
 	var styleContent strings.Builder
+	var rootMetadata, inManifest, seenManifest bool
+	var manifest strings.Builder
 	err = scanBoundedXMLWithText(content, maxEPUBXMLDepth, maxSVGInspectionBytes,
 		func(start xml.StartElement, depth int) error {
 			name := strings.ToLower(start.Name.Local)
+			// Only the literal, non-rendering SVG metadata/manifest location is
+			// allowed. Never exempt its descendants from normal security checks.
+			if depth == 2 {
+				rootMetadata = start.Name == (xml.Name{Space: svgNamespace, Local: "metadata"})
+			}
+			if depth <= 3 {
+				inManifest = depth == 3 && rootMetadata && start.Name == (xml.Name{Space: c2paNamespace, Local: "manifest"})
+			}
+			if inManifest {
+				if depth != 3 || seenManifest {
+					addRisk("ambiguous_content", "SVG Content Credentials must be a single text-only manifest")
+				}
+				seenManifest = true
+				for _, attr := range start.Attr {
+					if attr.Name.Space != "xmlns" && !(attr.Name.Space == "" && attr.Name.Local == "xmlns") {
+						addRisk("ambiguous_content", "SVG Content Credentials must not contain manifest attributes")
+					}
+				}
+			}
 			if styleDepth > 0 && depth > styleDepth {
 				addRisk("ambiguous_content", "SVG stylesheet child elements are not accepted")
 			}
@@ -68,7 +92,7 @@ func inspectSVGWithOptions(path string, policy *OfficeLinkPolicy) ([]string, []s
 			case "script", "handler", "foreignobject", "animate", "animatemotion", "animatetransform", "animatecolor", "set", "discard":
 				addRisk("executable_content", "SVG executable script, foreign content, and animation elements are not accepted")
 			}
-			if start.Name.Space != svgNamespace {
+			if start.Name.Space != svgNamespace && !(inManifest && depth == 3) {
 				addRisk("ambiguous_content", "SVG foreign or unqualified element namespaces are not accepted")
 			}
 			if name == "style" {
@@ -121,6 +145,15 @@ func inspectSVGWithOptions(path string, policy *OfficeLinkPolicy) ([]string, []s
 			return nil
 		},
 		func(text string, depth int) error {
+			if inManifest && depth == 3 {
+				for i := range len(text) {
+					switch text[i] {
+					case ' ', '\t', '\r', '\n':
+					default:
+						manifest.WriteByte(text[i])
+					}
+				}
+			}
 			if styleDepth > 0 && depth >= styleDepth {
 				styleContent.WriteString(text)
 			}
@@ -132,6 +165,15 @@ func inspectSVGWithOptions(path string, policy *OfficeLinkPolicy) ([]string, []s
 		})
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid SVG XML: %s", strings.ReplaceAll(err.Error(), "EPUB", "SVG"))
+	}
+	if seenManifest {
+		// Check the encoding, without interpreting or trusting the credentials.
+		reader := base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(manifest.String()))
+		if n, err := io.Copy(io.Discard, reader); err != nil || n == 0 {
+			addRisk("ambiguous_content", "SVG Content Credentials must contain Base64 data")
+		} else {
+			features = appendUnique(features, C2PAManifest)
+		}
 	}
 	if svgUnsafeCSS(styleContent.String()) {
 		addRisk("external_resources", "SVG external resources, CSS imports, and executable CSS are not accepted")

@@ -1,6 +1,6 @@
 # Contributing
 
-Keep changes within File2X's local media-orchestration scope. Use Go 1.27.4 or newer. New formats or engines need a concrete runtime probe, a direct conversion plan, output validation, tests, security review, and documentation. Do not advertise a route solely because upstream documentation mentions it.
+Use Go 1.27.5 or newer. Implement conversions in this repository using only first-party code and the Go standard library. Each route needs a probe, a direct conversion plan, output validation, tests, security review, and documentation. Test successful conversions with an empty executable search path and cover unsupported variants.
 
 Before submitting a change:
 
@@ -17,7 +17,7 @@ The race-enabled command requires a working C compiler.
 
 GitHub Actions runs the CI workflow on every pull request and every push to `main`, testing natively on Windows, macOS, and Linux. Run the same checks locally before pushing: `sh scripts/check.sh` runs the checks in `.github/workflows/ci.yml`, in the same order: the pinned vulnerability scan, the full suite, the race suite, CGO-free cross-builds for Windows amd64, macOS amd64/arm64, and Linux amd64/arm64, and a gitleaks 8.30.1 scan of the full history. It needs gitleaks 8.30.1 and a C compiler. Activate the tracked hooks once per clone with `git config core.hooksPath .githooks` (the check script also does this): `pre-commit` runs fast checks on staged changes and `pre-push` runs the full check. Never bypass them with `--no-verify`. The local check covers only the platform you run it on, so the hosted CI run remains the cross-platform record. The workflow also runs by hand (`workflow_dispatch`) and as the gate inside every release.
 
-Integration tests must remain behind `FILE2X_LIVE_TEST=1`, skip with a specific capability reason when optional, and fail on missing engines when `FILE2X_LIVE_REQUIRED=1`. Do not weaken a failing assertion into a skip. Before describing a route as live-tested, exercise it through the public CLI with the real engine and record the exact environment in `docs/IMPLEMENTATION_LOG.md`.
+Keep built-in conversion tests in the deterministic suite. External reference tests must remain behind `FILE2X_LIVE_TEST=1`, skip with a specific capability reason when optional, and fail on missing programs when `FILE2X_LIVE_REQUIRED=1`. Do not weaken a failing assertion into a skip. Before describing a route as live-tested, exercise it through the public CLI and record the exact environment in `docs/IMPLEMENTATION_LOG.md`.
 
 Documentation changes should keep the command surface in `README.md`, the runtime route policy in `docs/SUPPORTED_FORMATS.md`, architecture and trust boundaries in their focused documents, dependency schema and workflow in `docs/DEPENDENCIES.md`, and third-party licensing in `THIRD_PARTY_NOTICES.md` synchronized with code and manifests.
 

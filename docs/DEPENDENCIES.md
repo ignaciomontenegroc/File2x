@@ -1,4 +1,11 @@
-# Managed dependency verification
+# Runtime dependencies
+
+File2X requires no external programs or third-party codec libraries for conversions. Build the CLI using Go 1.27.5 or newer. The command-line parser uses the modules in `go.mod`. Use `file2x deps status` to list the platform and built-in paths. Engine setup commands have been retired. Previous managed files are neither loaded nor deleted.
+
+## Historical implementation
+
+The following notes describe the legacy code used by source-level comparison tests. Commands in this section apply only to older releases.
+
 
 File2X prefers compatible system engines for ImageMagick, FFmpeg, MuPDF, and LibreOffice. `deps install` detects those four engines, skips engines already available, installs every missing engine, refreshes discovery, and verifies that each engine is usable. It delegates to Scoop on Windows, Homebrew on macOS, and the first available supported native package manager on Linux: `apt-get`, `dnf`, `pacman`, `apk`, or `zypper`. Passing an engine name limits the operation to that engine. For FFmpeg or ImageMagick on Windows or macOS, `--manifest <path>` uses the File2X-owned reviewed-artifact workflow instead.
 

@@ -1,59 +1,102 @@
-# Supported-format policy
+# Built-in conversions
 
-File2X has a bounded vocabulary, but vocabulary does not imply runtime support. The catalog contains explicit directed routes, not every pair an engine happens to read and write.
+`file2x formats --json` lists 144 directed pairs. Use `file2x info <input> --json` to check the detected streams, available destinations and selection policy. A recognized signature alone does not guarantee that the file can be decoded. There is no fallback to installed programs.
 
-| Family | Input or output vocabulary | Primary engine |
+## Images and documents
+
+The nine raster formats are PNG, JPEG, GIF, BMP, TIFF, ICO, WebP, HEIC and AVIF.
+
+| Input | Outputs | Scope |
 | --- | --- | --- |
-| Raster image | HEIC, HEIF, JPG/JPEG, PNG, WebP, AVIF, GIF, TIFF/TIF, BMP, ICO, PSD input | ImageMagick |
-| Vector image | SVG input; SVG output only from one selected PDF page | ImageMagick, MuPDF |
-| PDF | PDF input; PDF output from Office, EPUB, SVG, PSD, and supported raster inputs | MuPDF plus source engine |
-| Document | DOCX, DOC, and EPUB input | LibreOffice, Calibre |
-| Spreadsheet | XLSX, XLS input | LibreOffice |
-| Presentation | PPTX, PPT input | LibreOffice |
-| Audio | MP3, WAV, FLAC, AAC, OGG, M4A, AIFF/AIF, Opus | FFmpeg |
-| Video | MP4, MOV, MKV, WebM, AVI, MPG/MPEG | FFmpeg |
+| Any raster format | Each of the other eight and PDF | See the codec limits below. JPEG and HEIC use white by default and accept a different solid background. |
+| PSD | All nine raster formats and PDF | Saved 8-bit or 16-bit grayscale or RGB composite, using raw data, PackBits or ZIP without prediction. |
+| SVG | All nine raster formats and PDF | Antialiased paths, shapes, transforms, fills, strokes, local linear and radial gradients, and inline styles. No text, filters, clipping, masks or embedded images. |
+| PDF | All nine raster formats | Choose one page. The reader supports classic cross-reference tables and checks all pages. |
+| DOCX, XLSX, PPTX, EPUB | Searchable PDF | Supported Latin text, including Spanish, pagination and PNG or JPEG pictures. Layout and fonts may differ. |
 
-PSD is input-only and always becomes a flattened composite. File2X never advertises raster-to-SVG, raster-to-PSD, PDF-to-editable-Office, or other reconstruction routes. `jpeg`, `tif`, `aif`, and `mpeg` are accepted aliases and normalize to their canonical format names.
+For a multi-item source and a single-image output, choose a one-based page, frame or icon with `--select`. On raster routes, multi-image GIF, TIFF, ICO and PDF targets retain all supported items by default. GIF has up to 256 colors and binary transparency per frame. Raster conversions do not preserve animation timing or ancillary metadata. The separate video routes below use frame timing.
+
+### Transparency and background colors
+
+SVG to PNG keeps unpainted areas transparent, including partial coverage at antialiased edges. A white rectangle in the SVG remains white. The option works on the alpha channel and never removes a color that is already in the artwork.
+
+```text
+file2x png logo.svg -o logo.png
+file2x png logo.svg --background "#1e293b" -o logo-dark.png
+file2x png logo.svg --background white -o logo-white.png
+```
+
+Use `--background transparent` to request a clear canvas explicitly. A color is placed behind the artwork after resizing. Quote hex values so the shell passes the leading `#`. File2X accepts `#RGB`, `#RRGGBB`, their optional trailing alpha digits, common names such as `black` and `white`, and supported SVG `rgb()` and `rgba()` colors.
+
+The option applies to raster output from images, SVG or a supported PDF page, and to each page when writing images to PDF. Rendered text and graphics PDF pages normally use white paper. An explicit background changes only the unpainted areas and shows through translucent content. Direct PDF image extraction preserves existing alpha by default. JPEG and HEIC require an opaque color. GIF allows only fully transparent or opaque backgrounds. Document layout, audio and video routes reject the option.
+
+### SVG gradients and metadata
+
+Gradients can fill shapes or strokes, including translucent stops. The renderer supports local references, transforms, both object and user coordinate systems, and the default pad spread. It rejects external resources, cyclic references, repeat or reflect spread, linearRGB interpolation and radial focal points outside the circle.
+
+A [C2PA manifest in SVG metadata](https://spec.c2pa.org/specifications/specifications/2.1/specs/_attachments/C2PA_Specification.pdf#page=201) is treated as inert text. File2X reports its presence and leaves the source unchanged. It does not verify the credentials or attach them to the converted file.
+
+### Creating icons
+
+```text
+file2x ico logo.svg --icon-sizes 16,32,48,256
+file2x info logo.ico
+file2x png logo.ico --select 4 -o large.png
+```
+
+Sizes are distinct integers from 1 to 256 in the order given, with up to 16 entries. The image is centered without stretching. Padding is transparent unless you choose a background. Use one source image per set and `--select` for multi-item files. Omit `--width` and `--height` when specifying sizes. Without `--icon-sizes` the usual ICO conversion preserves supported entries and fits each within 256 × 256.
+
+### Camera orientation
+
+Before sizing or encoding, File2X applies all eight EXIF orientation values for JPEG, PNG and WebP, including mirrored images. Inspection shows the display dimensions and reports a non-identity source orientation as `metadata.exif_orientation` in JSON. The scan covers up to 32 MiB and 4096 segments with up to 1 MiB of EXIF data. Missing, malformed or out-of-bounds orientation data leaves the pixels as stored. TIFF handles orientation per page.
+
+### Image codecs
+
+- **WebP** reads still lossy VP8 and lossless VP8L, including alpha. The default writer is lossless. Set `--webp-quality 1` through `100` to use lossy 4:2:0 VP8 with lossless 8-bit alpha. Even quality 100 can change colors. No animated WebP. Lossless encoding is limited to 16 megapixels.
+- **HEIC** reads and writes a single full-range 8-bit 4:2:0 HEVC intra PCM picture. Files can be large. Conventional transform-coded HEVC, image grids and generic HEIF files are unsupported. Most phone HEICs fall outside this profile.
+- **AVIF** reads and writes single-tile lossless 8-bit identity RGB with 4 × 4 DC prediction and optional straight alpha. Maximum 4096 pixels per edge, 2304 blocks of 64 × 64 pixels and 128 MiB per file. The reader rejects typical lossy and YUV AVIFs.
+- **TIFF** supports chunky strips or tiles in either byte order with uncompressed, LZW, Deflate or PackBits data. The writer uses uncompressed RGBA.
+- **ICO** reads PNG and classic DIB entries. Output uses 32-bit DIB entries fitted within 256 × 256. **BMP** supports common uncompressed and bitfield layouts.
+
+Raster processing is bounded by file size and pixel count. Some formats have smaller limits than the general 48-megapixel ceiling. File2X does not perform ICC color management. SVG uses 96 DPI for natural size. Rasterization defaults to 144 DPI. Use `--width` and `--height` to fit an image within a box.
+
+### PDF and Office layout
+
+A page with a single full-page image can use direct extraction, including supported JPEG and Flate streams, indexed colors and transparency masks. Use the original DPI for the original resolution. Other supported pages are rendered from text, paths, multiple images, cropping and rotation. Text uses approximate glyph shapes. The renderer is limited to 32 million pixels per page and 1200 DPI. Complex fonts, form objects, annotations, encryption and unsupported operators can prevent conversion.
+
+Word layout supports inherited paragraph styles, indentation, spacing, table grids, horizontal spans and static headers and footers. Spreadsheet layout includes row and column sizes, themed colors, borders, alignment, common number formats and cached formula results. Slides support nested groups, themed fills, text insets and styled runs. Dynamic fields, vertical or spreadsheet merges, charts, rotated slide objects and arbitrary number formats can be rejected or differ from Office. Formulas are not recalculated. Permitted hyperlinks keep visible labels only.
+
+## Audio and video
+
+| Input | Outputs | Scope |
+| --- | --- | --- |
+| WAV, AIFF, FLAC | Each of the other two and MP3 | Lossless integer PCM routes support up to eight channels. MP3 encoding requires mono or stereo. No floating-point PCM or metadata transfer. |
+| MP3 | WAV, AIFF, FLAC | MPEG-1 Layer III at 32, 44.1 or 48 kHz, mono or stereo, constant or variable bit rate. |
+| ADTS AAC, M4A | The other container | AAC-LC packet copy. ADTS cannot store MP4 edit lists, priming or padding metadata. |
+| MP4, MOV | Each other or M4A | Copy compatible H.264, HEVC (`hvc1`), MPEG-4 Part 2 and AAC-LC tracks. M4A extraction requires exactly one AAC-LC track. |
+| MKV, WebM | Each other | Copy compatible VP8, VP9 or AV1 video and Opus or Vorbis audio. |
+| GIF, AVI, MOV, MP4 | Each of the other three | Frame conversion for GIF, Motion JPEG and supported H.264 intra PCM. See restrictions below. |
+
+MP3 encoding accepts common PCM sample rates from 8 to 192 kHz and resamples when necessary. The output uses 160 kbps for mono or 320 kbps for stereo. The encoder uses long blocks without a bit reservoir, which can reduce fidelity on sharp transients. Decoding handles bit reservoirs and supported gapless tags. MPEG-2/2.5 Layer III, free format, intensity stereo, emphasis and VBRI are unsupported.
+
+`--mode auto` prefers compatible packet copy. Use `--mode copy` to require it. The remuxer checks framing and sample references without decoding every packet. Fragmented MP4, external media, unsupported tracks and laced Matroska blocks are rejected. Optional metadata can be discarded.
+
+Use `--mode transcode` or a requested size to require frame conversion on MOV and MP4. Inputs must be GIF, Motion JPEG in AVI/MOV/MP4 or the supported H.264 intra PCM profile in MOV/MP4. Ordinary compressed H.264 and HEVC streams cannot be resized or converted to GIF. AVI and MOV frame outputs use Motion JPEG. MP4 frame output uses H.264 intra PCM and can be very large. Compatible mono or stereo PCM16 audio is preserved between video containers. GIF output rejects audio.
+
+GIF input plays once, with 100 ms used for an unspecified frame delay. GIF output rounds cumulative time to centiseconds. AVI can repeat frames to preserve variable timing. General limits include 1 GiB, 4096 pixels per edge, 4096 × 2160 pixels per frame, 60,000 frames and 600 million total pixels. GIF frame conversion has stricter limits.
+
+## Remaining gaps
+
+Unsupported routes include legacy DOC/XLS/PPT, standalone Opus and Ogg Vorbis conversion, MPEG program streams and PDF-to-SVG. The supported subsets above do not provide full compatibility with every file that shares an extension.
 
 ## Supported platforms
 
-| Target | Build verification | Engine and dependency policy |
-| --- | --- | --- |
-| Windows amd64 | Native CI tests, CGO-free build, local race-enabled tests, and local live engine cycles | Prefer compatible system engines; install missing engines through Scoop or use a reviewed FFmpeg or ImageMagick manifest |
-| macOS amd64 | Hosted macOS CI with race-enabled tests plus a CGO-free cross-build | Prefer compatible system engines; install missing engines through Homebrew or use a reviewed FFmpeg or ImageMagick manifest |
-| macOS arm64 | Hosted macOS CI with race-enabled tests plus a CGO-free cross-build | Same policy as macOS amd64 |
-| Linux amd64 | Hosted Ubuntu CI with race-enabled tests plus a CGO-free cross-build | Prefer compatible system engines; install missing engines through apt-get, dnf, pacman, apk, or zypper |
-| Linux arm64 | Hosted Ubuntu CI plus a CGO-free cross-build | Same policy as Linux amd64 |
+CI runs the compiled CLI with an empty `PATH` on Windows, Ubuntu and macOS. Each advertised pair gets a supported example. This checks routing and output validation for those files. See the [implementation log](IMPLEMENTATION_LOG.md) for further verification.
+
+| Platform | CPU |
+| --- | --- |
+| Windows | amd64 |
+| Linux | amd64, arm64 |
+| macOS | amd64, arm64 |
 
 The macOS and Linux targets are build-verified from this Windows workspace. The CI workflow runs the repository on hosted Windows, macOS, and Ubuntu runners and cross-builds every target in the table. It runs on every pull request, every push to `main`, and as the gate for every release; contributors also run the same checks locally with `scripts/check.sh` before pushing. A hosted runner does not imply native testing of both architectures listed for an operating system. Non-Windows engines are not claimed as locally live-tested here.
-
-`file2x formats` is the authoritative matrix for the current machine. A path appears only when every step and validator in the declared route is available. Each result names the required engines, source and target families, selection policy, and known limitations. PDF-to-JPG and PDF-to-WebP are the only built-in two-step raster routes: MuPDF renders PNG, then ImageMagick performs the requested encoding.
-
-EPUB has exactly one route: EPUB to PDF through a verified File2X-managed Calibre `ebook-convert`, followed by MuPDF validation. Calibre must be a parseable stable release at least 9.18.0, and the repository currently recommends 9.18.0. System and PATH Calibre installations are reported as unknown or untrusted and never make this route available. File2X rejects non-ASCII EPUB package paths because it has no Unicode-normalization dependency and therefore cannot prove collision safety for them. External URLs are denied by default. `file2x config set epub.allow-external-hyperlinks true` persists the passive-link exception, and `--allow-external-hyperlinks=true|false` overrides the saved value for one command. The exception covers HTTP(S) HTML/XHTML anchors, strictly validated address-only `mailto:` anchors, and direct EPUB 3 OPF metadata links for `dcterms:conformsTo` or `a11y:certifierReport` over HTTP(S). Neither form performs a fetch or permits any remote rendering resource or active context.
-
-Container support does not guarantee that every source stream can be decoded or every combination can be encoded. A listed path means the runtime exposes the required general capabilities; the engine can still reject a particular corrupt file, unsupported stream codec, pixel format, channel layout, or hardware-dependent configuration. Those failures are reported as engine failures rather than simulated support.
-
-FFmpeg encoders marked experimental do not count toward write support. File2X writes `.ogg` with Vorbis and `.opus` with Opus. If your FFmpeg build has `libopus` but lacks a non-experimental Vorbis encoder, choose `file2x opus recording.aac`, or put a build with `libvorbis` first on `PATH` for `.ogg` output. WebM transcoding needs an audio encoder only for inputs with audio. Copying compatible streams to WebM needs the muxer but no encoders.
-
-MOV and MP4 can also convert to MP3 or WAV through FFmpeg. These routes transcode the first audio stream and omit video; inputs without audio are rejected before conversion. WAV output is 16-bit PCM. Use `file2x mp3 clip.mov`, `file2x mp3 clip.mp4`, `file2x wav clip.mov`, or `file2x wav clip.mp4`. `--mode copy` is unavailable for audio extraction. MP3 and WAV also convert to each other through the audio routes: `file2x wav song.mp3` and `file2x mp3 recording.wav`. MOV to MP4 uses the existing video route: `file2x mp4 clip.mov` copies compatible streams in auto mode and transcodes otherwise.
-
-`--mode auto` and `--mode copy` use a deliberately conservative video remux matrix. MP4 accepts H.264, HEVC, or AV1 video with AAC, MP3, or ALAC audio. MOV accepts H.264, HEVC, ProRes, or MJPEG with AAC, ALAC, or supported PCM audio. WebM accepts VP8, VP9, or AV1 with Opus or Vorbis. Matroska accepts the bounded common codec set implemented in `internal/engine`, including H.264, HEVC, AV1, VP8, VP9, common MPEG video, AAC, MP3, FLAC, Opus, Vorbis, AC-3, ALAC, and supported PCM. Unknown combinations transcode in auto mode and fail in copy mode.
-
-AVI and MPG/MPEG are declared transcode targets only; File2X does not claim a conservative copy matrix for them. M4A is probed as an ISO base media audio container and requires an audio stream. It is not treated as generic MP4 video.
-
-ImageMagick often exposes HEIC and HEIF through the same coder. File2X treats either validated HEIF-family signature as compatible for those two requested extensions. AVIF is listed independently only when the runtime reports it.
-
-## Page, frame, sheet, slide, and layer behavior
-
-- PDF to PNG, JPG, WebP, or SVG requires `--select N` when the PDF has more than one page.
-- Animated GIF, multi-page TIFF, HEIF-family, ICO, or another multi-item raster input requires `--select N` when the target can contain only one item.
-- Routes to GIF, TIFF, ICO, or PDF preserve every item by default when ImageMagick and the target format support it. `--select N` may intentionally produce only one.
-- DOCX, DOC, XLSX, XLS, PPTX, and PPT to PDF render the complete document through LibreOffice. No sheet, slide, or page selector is currently exposed.
-- EPUB to PDF renders the complete publication through Calibre. No EPUB viewer, template, plugin, DRM removal, or Calibre option passthrough is exposed.
-- PSD uses its composite image and reports that editable layers are not preserved. Flattened images never convert back to editable PSD.
-
-## PDF and SVG rendering
-
-MuPDF is selected for PDF input because its CLI has explicit page ranges, PNG and SVG output, bounded-memory rendering switches, portable tool builds, a published CVE ledger, and current upstream maintenance. It is AGPLv3 or commercially licensed. File2X can ask the platform package manager to install it, but does not bundle or redistribute it.
-
-PDF and SVG raster routes default to 144 DPI. `--density`, `--width`, and `--height` provide structured bounds. SVG input is rejected if it declares entities, document types, network or file resources, or CSS imports. These controls reduce risk but do not replace operating-system sandboxing for hostile files.

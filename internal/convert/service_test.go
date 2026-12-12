@@ -135,6 +135,38 @@ func (r *epubPolicyRegistry) AdapterForRoute(engine.Route, map[string]engine.Eng
 	return r.adapter
 }
 
+func TestCancellationPreservesDestination(t *testing.T) {
+	for _, stage := range []string{"Validating", "Publishing"} {
+		t.Run(stage, func(t *testing.T) {
+			dir := t.TempDir()
+			input := filepath.Join(dir, "input.png")
+			output := filepath.Join(dir, "output.jpg")
+			writePNG(t, input)
+			if err := os.WriteFile(output, []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			service := NewService(fakeRegistry{&fakeAdapter{}})
+			plan, err := service.Plan(t.Context(), input, output, media.JPG, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			_, err = service.ExecuteWithProgress(ctx, plan, true, func(update Progress) {
+				if update.Stage == stage {
+					cancel()
+				}
+			})
+			if apperr.KindOf(err) != apperr.KindTimeout {
+				t.Fatalf("expected cancellation, got %v", err)
+			}
+			if got, err := os.ReadFile(output); err != nil || string(got) != "original" {
+				t.Fatalf("destination changed: %q, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestExecuteReportsMonotonicProgress(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "input.png")

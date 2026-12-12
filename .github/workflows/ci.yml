@@ -27,11 +27,18 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
       - name: Deterministic regression suite
         run: go run ./tools/testsuite full
+      - name: Exercise every built-in route with an empty executable search path
+        env:
+          CGO_ENABLED: '0'
+          FILE2X_TEST_EXECUTABLE: '1'
+        run: |
+          go build -trimpath -o .verification/standalone/ ./cmd/file2x
+          go test -v -count=1 -run '^TestExecutableCatalog$' ./internal/cli
       - name: Race-enabled tests
         if: runner.os != 'Windows'
         run: go run ./tools/testsuite race
@@ -62,7 +69,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
         env:
           GOOS: ${{ matrix.goos }}

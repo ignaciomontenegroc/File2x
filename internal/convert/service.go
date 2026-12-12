@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +29,9 @@ type Service struct{ registry Registry }
 func NewService(registry Registry) *Service { return &Service{registry: registry} }
 
 type Plan struct {
+	IconSizes               []int                        `json:"icon_sizes,omitempty"`
+	Background              *color.NRGBA                 `json:"background,omitempty"`
+	WebPQuality             int                          `json:"webp_quality,omitempty"`
 	Input                   string                       `json:"input"`
 	Output                  string                       `json:"output"`
 	Source                  media.Format                 `json:"source"`
@@ -72,6 +77,9 @@ type Result struct {
 }
 
 type Options struct {
+	IconSizes                  []int
+	Background                 string
+	WebPQuality                int
 	Mode                       engine.Mode
 	Speed                      engine.Speed
 	Selection                  int
@@ -105,6 +113,21 @@ type ProgressFunc func(Progress)
 
 func (s *Service) Plan(ctx context.Context, input, output string, target media.Format, options Options) (Plan, error) {
 	started := time.Now()
+	if len(options.IconSizes) != 0 {
+		if target != media.ICO || options.Width != 0 || options.Height != 0 {
+			return Plan{}, apperr.New(apperr.KindInvalidInput, "--icon-sizes requires ICO output without --width or --height")
+		}
+		var seen [257]bool
+		for _, size := range options.IconSizes {
+			if len(options.IconSizes) > 16 || size < 1 || size > 256 || seen[size] {
+				return Plan{}, apperr.New(apperr.KindInvalidInput, "--icon-sizes accepts up to 16 distinct sizes between 1 and 256")
+			}
+			seen[size] = true
+		}
+	}
+	if options.WebPQuality < 0 || options.WebPQuality > 100 || options.WebPQuality != 0 && target != media.WebP {
+		return Plan{}, apperr.New(apperr.KindInvalidInput, "--webp-quality requires WebP output and a value from 1 to 100")
+	}
 	if options.Mode == "" {
 		options.Mode = engine.ModeAuto
 	}
@@ -129,7 +152,8 @@ func (s *Service) Plan(ctx context.Context, input, output string, target media.F
 	if err != nil {
 		return Plan{}, apperr.Wrap(apperr.KindInvalidInput, "cannot resolve output path", err)
 	}
-	if samePath(absInput, absOutput) {
+	outputInfo, _ := os.Stat(absOutput)
+	if samePath(absInput, absOutput) || (outputInfo != nil && os.SameFile(stat, outputInfo)) {
 		return Plan{}, apperr.New(apperr.KindOutputConflict, "input and output paths are identical; conversion must create a separate file")
 	}
 	detection, err := media.DetectWithOptions(absInput, media.DetectOptions{Office: options.OfficeLinks, SVG: options.SVGLinks, EPUB: media.EPUBPreflightOptions{AllowExternalHyperlinks: options.AllowExternalHyperlinks, Hyperlinks: options.EPUBLinks}})
@@ -150,9 +174,19 @@ func (s *Service) Plan(ctx context.Context, input, output string, target media.F
 		allowExternalHyperlinks = false
 	}
 	timings := Timings{DetectionMS: durationMS(time.Since(started))}
-	route, ok := engine.FindRoute(detection.Format, target)
+	findRoute := engine.FindRoute
+	if catalog, ok := s.registry.(interface {
+		FindRoute(media.Format, media.Format) (engine.Route, bool)
+	}); ok {
+		findRoute = catalog.FindRoute
+	}
+	route, ok := findRoute(detection.Format, target)
 	if !ok {
-		return Plan{}, apperr.New(apperr.KindUnsupported, fmt.Sprintf("no declared route from %s to %s", detection.Format, target))
+		return Plan{}, apperr.New(apperr.KindUnsupported, fmt.Sprintf("no supported conversion from %s to %s (see file2x formats)", detection.Format, target))
+	}
+	background, err := engine.ParseBackground(options.Background, detection.Format, target)
+	if err != nil {
+		return Plan{}, err
 	}
 	if detection.Format == media.EPUB && options.HighAssurance {
 		return Plan{}, apperr.New(apperr.KindContainment, "high-assurance EPUB conversion requires OS-enforced filesystem and network containment, which is unavailable")
@@ -199,7 +233,10 @@ func (s *Service) Plan(ctx context.Context, input, output string, target media.F
 	}
 	adapter := s.registry.AdapterForRoute(route, engineInfos)
 	probeStarted := time.Now()
-	probe, err := adapter.Probe(ctx, absInput, detection.Format, engine.ProbeOptions{AllowExternalHyperlinks: allowExternalHyperlinks, EPUBHyperlinks: options.EPUBLinks})
+	probe, err := adapter.Probe(ctx, absInput, detection.Format, engine.ProbeOptions{
+		Target: target, RequireFrames: options.Mode == engine.ModeTranscode || options.Width != 0 || options.Height != 0,
+		AllowExternalHyperlinks: allowExternalHyperlinks, EPUBHyperlinks: options.EPUBLinks,
+	})
 	timings.InputProbeMS = durationMS(time.Since(probeStarted))
 	if err != nil {
 		return Plan{}, err
@@ -208,13 +245,21 @@ func (s *Service) Plan(ctx context.Context, input, output string, target media.F
 	if err != nil {
 		return Plan{}, err
 	}
-	method, err := conversionMethod(options.Mode, probe, target)
+	if preserve && len(options.IconSizes) != 0 {
+		return Plan{}, apperr.New(apperr.KindInvalidInput, "--icon-sizes needs a single source image. Choose one with --select")
+	}
+	primary := engineInfos[route.Steps[0].Engine]
+	var method engine.Method
+	if primary.Name == engine.Builtin {
+		method, err = engine.BuiltinMethod(probe, target, options.Mode, options.Width != 0 || options.Height != 0)
+	} else {
+		method, err = conversionMethod(options.Mode, probe, target)
+	}
 	if err != nil {
 		return Plan{}, err
 	}
-	primary := engineInfos[route.Steps[0].Engine]
 	if method == engine.MethodCopy {
-		if route.Steps[0].Engine != engine.FFmpeg || !primary.SupportsMux(target) {
+		if !primary.SupportsMux(target) {
 			return Plan{}, apperr.New(apperr.KindUnsupported, fmt.Sprintf("%s cannot mux %s in this runtime", route.Steps[0].Engine, target))
 		}
 	} else if primary.Name == engine.FFmpeg && target == media.WebM {
@@ -224,6 +269,9 @@ func (s *Service) Plan(ctx context.Context, input, output string, target media.F
 	}
 	timings.TotalMS = durationMS(time.Since(started))
 	limitations := append([]string(nil), route.Limitations...)
+	if slices.Contains(detection.Features, media.C2PAManifest) {
+		limitations = append(limitations, "The source SVG contains Content Credentials. File2X does not verify or transfer them to the output")
+	}
 	if detection.Format == media.EPUB && allowExternalHyperlinks {
 		limitations = append(limitations, "Strict passive HTML anchor hyperlinks and allowlisted HTTP(S) EPUB 3 OPF accessibility metadata links are allowed without fetching; all rendering and active external references remain blocked")
 	}
@@ -232,6 +280,7 @@ func (s *Service) Plan(ctx context.Context, input, output string, target media.F
 		Engine: primary, Engines: engineInfos, Route: route, EngineName: route.EngineName(), Detection: detection,
 		Probe: probe, Mode: options.Mode, Method: method, Speed: options.Speed, Selection: selection,
 		Density: options.Density, Width: options.Width, Height: options.Height, Preserve: preserve,
+		WebPQuality: options.WebPQuality, Background: background, IconSizes: append([]int(nil), options.IconSizes...),
 		HighAssurance: options.HighAssurance, AllowExternalHyperlinks: allowExternalHyperlinks,
 		OfficeLinks: options.OfficeLinks, EPUBLinks: options.EPUBLinks, SVGLinks: options.SVGLinks,
 		Limitations: limitations, Timings: timings,
@@ -266,6 +315,9 @@ func (s *Service) ExecuteWithProgress(ctx context.Context, plan Plan, overwrite 
 	if err := adapter.Convert(ctx, plan.Input, tempOutput, plan.Source, plan.Target, engine.ConversionOptions{
 		Method:                  plan.Method,
 		Speed:                   plan.Speed,
+		WebPQuality:             plan.WebPQuality,
+		Background:              plan.Background,
+		IconSizes:               plan.IconSizes,
 		Duration:                plan.Probe.Duration,
 		Selection:               plan.Selection,
 		Density:                 plan.Density,
@@ -289,10 +341,14 @@ func (s *Service) ExecuteWithProgress(ctx context.Context, plan Plan, overwrite 
 		return Result{}, apperr.Wrap(apperr.KindOutputValidation, "engine did not produce a non-empty regular file", err)
 	}
 	detection, err := media.Detect(tempOutput)
-	if err != nil || !formatsCompatible(detection.Format, plan.Target) {
+	if err != nil || !detection.SignatureMatch || !formatsCompatible(detection.Format, plan.Target) {
 		return Result{}, apperr.Wrap(apperr.KindOutputValidation, fmt.Sprintf("output signature is %s, expected %s", detection.Format, plan.Target), err)
 	}
-	outputProbe, err := adapter.Probe(ctx, tempOutput, plan.Target, engine.ProbeOptions{OutputValidation: true})
+	checkFrames := plan.Method == engine.MethodTranscode && (plan.Target.Kind() == media.KindVideo || plan.Source.Kind() == media.KindVideo && plan.Target == media.GIF)
+	outputProbe, err := adapter.Probe(ctx, tempOutput, plan.Target, engine.ProbeOptions{OutputValidation: true, ValidateFrames: checkFrames})
+	if ctx.Err() != nil {
+		return Result{}, apperr.Wrap(apperr.KindTimeout, "conversion canceled during validation", ctx.Err())
+	}
 	if err != nil {
 		kind := apperr.KindOutputValidation
 		if plan.Target == media.PDF {
@@ -300,11 +356,28 @@ func (s *Service) ExecuteWithProgress(ctx context.Context, plan Plan, overwrite 
 		}
 		return Result{}, apperr.Wrap(kind, "output failed engine validation", err)
 	}
+	for i, size := range plan.IconSizes {
+		if len(outputProbe.IconSizes) != len(plan.IconSizes) || outputProbe.IconSizes[i] != [2]int{size, size} {
+			return Result{}, apperr.New(apperr.KindOutputValidation, "output icon directory does not match the requested sizes")
+		}
+	}
 	if plan.Preserve && plan.Probe.Items > 1 && outputProbe.Items > 0 && outputProbe.Items != plan.Probe.Items {
 		return Result{}, apperr.New(apperr.KindOutputValidation, fmt.Sprintf("output preserved %d of %d items", outputProbe.Items, plan.Probe.Items))
 	}
+	if checkFrames && plan.EngineName == engine.Builtin {
+		// A fixed-rate AVI can repeat frames to preserve a variable timeline.
+		if outputProbe.Frames < plan.Probe.Frames || plan.Target != media.AVI && plan.Probe.Frames != outputProbe.Frames {
+			return Result{}, apperr.New(apperr.KindOutputValidation, fmt.Sprintf("output preserved %d of %d video frames", outputProbe.Frames, plan.Probe.Frames))
+		}
+		if diff := outputProbe.Duration - plan.Probe.Duration; diff > 0.010001 || diff < -0.010001 {
+			return Result{}, apperr.New(apperr.KindOutputValidation, "video duration changed during conversion")
+		}
+	}
 	timings.OutputValidationMS = durationMS(time.Since(validationStarted))
 	report(progress, 0.97, "Publishing")
+	if err := ctx.Err(); err != nil {
+		return Result{}, apperr.Wrap(apperr.KindTimeout, "conversion canceled before publication", err)
+	}
 	publishStarted := time.Now()
 	if err := commitOutput(tempOutput, plan.Output, overwrite); err != nil {
 		return Result{}, err
@@ -427,8 +500,8 @@ func validateDestination(path string, overwrite bool) error {
 		if stat.Mode()&os.ModeSymlink != 0 || hasReparsePoint(stat) {
 			return apperr.New(apperr.KindOutputConflict, "refusing to replace a symbolic link or reparse point")
 		}
-		if stat.IsDir() {
-			return apperr.New(apperr.KindOutputConflict, "output path is a directory")
+		if !stat.Mode().IsRegular() {
+			return apperr.New(apperr.KindOutputConflict, "output path is not a regular file")
 		}
 		if !overwrite {
 			return apperr.New(apperr.KindOutputConflict, fmt.Sprintf("output exists: %s (use --overwrite)", path))
@@ -473,7 +546,9 @@ func commitOutput(tempPath, finalPath string, overwrite bool) error {
 		return apperr.Wrap(apperr.KindOutputValidation, "cannot preserve existing output", err)
 	}
 	if err := os.Rename(tempPath, finalPath); err != nil {
-		_ = os.Rename(backupPath, finalPath)
+		if restoreErr := os.Rename(backupPath, finalPath); restoreErr != nil {
+			return apperr.Wrap(apperr.KindOutputValidation, fmt.Sprintf("cannot replace output or restore original; original retained at %s", backupPath), errors.Join(err, restoreErr))
+		}
 		return apperr.Wrap(apperr.KindOutputValidation, "cannot replace output; original was restored", err)
 	}
 	if err := os.Remove(backupPath); err != nil {

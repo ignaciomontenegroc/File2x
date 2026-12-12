@@ -1,5 +1,25 @@
 # Implementation log
 
+## 2026-12-12, image conversion and inspection
+
+- Added BMP, GIF, ICO and TIFF output for SVG, PSD composites and selected PDF pages, bringing the catalog to 144 directed pairs.
+- Added local linear and radial SVG gradients, transparent PNG output with optional backgrounds, and multi-size ICO creation. SVG inspection recognizes inert C2PA metadata and conversion reports when credentials are omitted.
+- Made JPEG, PNG and WebP inspection and conversion agree on EXIF orientation. Text inspection now reports dimensions, icon entries, page and frame counts, duration and stream details when available.
+
+## 2026-12-12, expanded built-in conversions
+
+- Added MPEG-1 Layer III encoding and decoding, lossy WebP with alpha, lossless RGB AVIF and HEVC intra PCM stills. The catalog now lists 132 directed pairs. The [format limits](SUPPORTED_FORMATS.md) describe the profiles accepted by each decoder.
+- Added GIF, AVI, MP4 and MOV frame conversion, including aspect-preserving resizing, timing checks and compatible PCM audio. MP4 and MOV can still use packet copy.
+- Added text and vector rendering to PDF previews. Improved Word tables and paragraph styles, spreadsheet formatting, and grouped slide shapes.
+- Added a CI check that builds the executable without cgo and runs a sample for every advertised pair with an empty executable search path. The initial 78 pairs passed on hosted Windows, Ubuntu and macOS, including Apple Silicon. The expanded 132-pair test also passed locally on Windows amd64.
+
+## 2026-12-12, initial built-in conversions
+
+- Switched the CLI to in-process conversion using first-party Go code and the Go standard library. The built-in catalog has 78 directed pairs. It covers 76 of the former 209 declared pairs and adds MP4 and MOV audio extraction to M4A. Actual support depends on codecs, layout and file features. See [supported formats](SUPPORTED_FORMATS.md).
+- Built with Go 1.27.5 and cgo disabled for Windows amd64, Linux amd64 and arm64, and macOS amd64 and arm64. Verified the conversion import graph on all three operating system targets.
+- Ran the compiled CLI on Windows amd64 and Ubuntu 24.04 amd64 under WSL 2. With an empty executable search path and a fresh settings root, used one supported fixture per input format to exercise every pair listed by `formats --json`. Compared SHA-256 digests of the 78 resulting files. All matched between platforms. Neither run created a dependency directory. This checks the sample files only. The macOS and ARM64 builds were cross-compiled without runtime testing.
+- Added tests for lossless pixels and samples, transparent SVG output at different resolutions, multipage selection, searchable documents, packet copying, malformed inputs, unsupported requests, and cancellation before publication.
+
 ## 2026-12-04
 
 - Live-tested the SVG-to-PNG transparency fix through the public CLI on Ubuntu 22.04.5 LTS (linux/amd64, Go 1.27.4) with ImageMagick 7.1.2-35 Q16-HDRI and Inkscape 1.1.2. A fixture with an unpainted background and an opaque blue rectangle changed from background alpha 1 to 0; foreground alpha stayed 1. A resized 10×5 PNG kept the same alpha values, and SVG-to-JPG still produced a white opaque background.
