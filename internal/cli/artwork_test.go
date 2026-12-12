@@ -61,6 +61,47 @@ func TestStandaloneSVGGradient(t *testing.T) {
 	}
 }
 
+func TestStandaloneLargeSVG(t *testing.T) {
+	dir := standalone(t)
+	src := writeNativeFixture(t, filepath.Join(dir, "large.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="12000" height="6000">
+		<rect x="6000" width="6000" height="6000" fill="#2277ee"/>
+	</svg>`))
+	for _, tc := range []struct {
+		name string
+		args []string
+		want image.Rectangle
+	}{
+		{"width", []string{"--width", "32"}, image.Rect(0, 0, 32, 16)},
+		{"height", []string{"--height", "10"}, image.Rect(0, 0, 20, 10)},
+		{"fit", []string{"--width", "128", "--height", "32"}, image.Rect(0, 0, 64, 32)},
+	} {
+		dst := filepath.Join(dir, tc.name+".png")
+		convertStandalone(t, src, dst, media.PNG, tc.args...)
+		img := readArtworkPNG(t, dst)
+		if img.Bounds() != tc.want {
+			t.Fatalf("%s: got %v, want %v", tc.name, img.Bounds(), tc.want)
+		}
+		if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+			t.Fatalf("%s: lost transparent background", tc.name)
+		}
+		if c := color.NRGBAModel.Convert(img.At(tc.want.Dx()-1, 0)); c != (color.NRGBA{0x22, 0x77, 0xee, 255}) {
+			t.Fatalf("%s: right edge is %v", tc.name, c)
+		}
+	}
+	icon := filepath.Join(dir, "large.ico")
+	convertStandalone(t, src, icon, media.ICO, "--icon-sizes", "16,48")
+	for _, args := range [][]string{nil, {"--width", "9000"}, {"--width", "8000"}} {
+		dst := filepath.Join(dir, "oversize.png")
+		err := New(&bytes.Buffer{}, &bytes.Buffer{}, BuildInfo{}).Execute(t.Context(), append([]string{"png", src, "-o", dst}, args...))
+		if err == nil || !strings.Contains(err.Error(), "SVG raster exceeds") {
+			t.Fatalf("expected SVG raster limit for %v, got %v", args, err)
+		}
+		if _, err := os.Stat(dst); !os.IsNotExist(err) {
+			t.Fatalf("oversized output was published: %v", err)
+		}
+	}
+}
+
 func TestStandaloneIconSet(t *testing.T) {
 	dir := standalone(t)
 	svg := writeNativeFixture(t, filepath.Join(dir, "logo.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 2"><rect width="4" height="2" fill="#2277ee"/></svg>`))

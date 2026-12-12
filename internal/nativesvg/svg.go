@@ -34,7 +34,13 @@ func unsupported(feature string) error {
 // Probe reports the natural raster size at 96 DPI and validates the native subset.
 // The caller applies SVG input policies before calling Probe.
 func Probe(ctx context.Context, path string) (width, height int, err error) {
-	doc, err := load(ctx, path, naturalDPI, 0, 0)
+	return ProbeRaster(ctx, path, naturalDPI, 0, 0)
+}
+
+// ProbeRaster validates the same geometry and pixel limits as Render without
+// allocating a canvas. The returned size is the fitted output resolution.
+func ProbeRaster(ctx context.Context, path string, dpi, width, height int) (int, int, error) {
+	doc, err := load(ctx, path, dpi, width, height)
 	return doc.width, doc.height, err
 }
 
@@ -42,15 +48,6 @@ func Probe(ctx context.Context, path string) (width, height int, err error) {
 // width or height bounds set the output size by fitting the natural aspect ratio.
 // The caller applies SVG input policies before calling Render.
 func Render(ctx context.Context, path string, dpi, width, height int) (image.Image, error) {
-	if dpi == 0 {
-		dpi = defaultDPI
-	}
-	if width < 0 || height < 0 {
-		return nil, errors.New("negative SVG raster size")
-	}
-	if dpi < 0 || dpi > maxDPI {
-		return nil, fmt.Errorf("SVG DPI must be between 1 and %d, or zero for the default", maxDPI)
-	}
 	doc, err := load(ctx, path, dpi, width, height)
 	if err != nil {
 		return nil, err
@@ -59,6 +56,15 @@ func Render(ctx context.Context, path string, dpi, width, height int) (image.Ima
 }
 
 func load(ctx context.Context, path string, dpi, width, height int) (document, error) {
+	if dpi == 0 {
+		dpi = defaultDPI
+	}
+	if width < 0 || height < 0 {
+		return document{}, errors.New("negative SVG raster size")
+	}
+	if dpi < 0 || dpi > maxDPI {
+		return document{}, fmt.Errorf("SVG DPI must be between 1 and %d, or zero for the default", maxDPI)
+	}
 	if err := ctx.Err(); err != nil {
 		return document{}, err
 	}

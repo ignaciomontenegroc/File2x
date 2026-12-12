@@ -235,6 +235,7 @@ func (s *Service) Plan(ctx context.Context, input, output string, target media.F
 	probeStarted := time.Now()
 	probe, err := adapter.Probe(ctx, absInput, detection.Format, engine.ProbeOptions{
 		Target: target, RequireFrames: options.Mode == engine.ModeTranscode || options.Width != 0 || options.Height != 0,
+		Width: options.Width, Height: options.Height, Density: options.Density, IconSizes: options.IconSizes,
 		AllowExternalHyperlinks: allowExternalHyperlinks, EPUBHyperlinks: options.EPUBLinks,
 	})
 	timings.InputProbeMS = durationMS(time.Since(probeStarted))

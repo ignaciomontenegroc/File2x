@@ -55,6 +55,10 @@ func TestProbeAndRenderSize(t *testing.T) {
 	for _, tc := range []struct{ dpi, w, h, width, height int }{
 		{0, 0, 0, 144, 72}, {192, 0, 0, 192, 96}, {0, 0, 20, 40, 20}, {96, 100, 10, 20, 10}, {96, 80, 0, 80, 40},
 	} {
+		w, h, err := ProbeRaster(t.Context(), path, tc.dpi, tc.w, tc.h)
+		if err != nil || w != tc.width || h != tc.height {
+			t.Errorf("%v: raster probe returned %dx%d, %v", tc, w, h, err)
+		}
 		img, err := Render(t.Context(), path, tc.dpi, tc.w, tc.h)
 		if err != nil {
 			t.Fatal(err)

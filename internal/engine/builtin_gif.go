@@ -95,6 +95,21 @@ func gifDimensions(r io.Reader) (int, int, int, error) {
 	}
 }
 
+func gifBackground(g *gif.GIF, frame *image.Paletted) *image.Uniform {
+	global, _ := g.Config.ColorModel.(color.Palette)
+	if int(g.BackgroundIndex) >= len(global) {
+		return image.Transparent
+	}
+	// DecodeAll applies transparency only to the frame palette. A local
+	// palette's transparent index need not match the global background index.
+	for _, c := range frame.Palette {
+		if _, _, _, a := c.RGBA(); a == 0 {
+			return image.Transparent
+		}
+	}
+	return image.NewUniform(global[g.BackgroundIndex])
+}
+
 func gifFrames(ctx context.Context, file *os.File, selection int) ([]image.Image, error) {
 	r := contextReader{ctx, file}
 	w, h, count, err := gifDimensions(r)
@@ -112,6 +127,9 @@ func gifFrames(ctx context.Context, file *os.File, selection int) ([]image.Image
 		return nil, err
 	}
 	canvas := image.NewNRGBA(image.Rect(0, 0, w, h))
+	if bg := gifBackground(g, g.Image[0]); bg != image.Transparent {
+		draw.Draw(canvas, canvas.Bounds(), bg, image.Point{}, draw.Src)
+	}
 	clone := func() *image.NRGBA { dst := image.NewNRGBA(canvas.Bounds()); copy(dst.Pix, canvas.Pix); return dst }
 	var frames []image.Image
 	for i, frame := range g.Image {
@@ -131,7 +149,7 @@ func gifFrames(ctx context.Context, file *os.File, selection int) ([]image.Image
 		}
 		switch g.Disposal[i] {
 		case gif.DisposalBackground:
-			draw.Draw(canvas, frame.Bounds(), image.Transparent, image.Point{}, draw.Src)
+			draw.Draw(canvas, frame.Bounds(), gifBackground(g, frame), image.Point{}, draw.Src)
 		case gif.DisposalPrevious:
 			canvas = previous
 		}
