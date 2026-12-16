@@ -2,7 +2,6 @@ name: ci
 
 # Runs on pushes to main and on pull requests. Feature-branch pushes are not
 # built on their own, because their pull request run already covers them.
-# The same checks also run locally through scripts/check.sh (git pre-push hook).
 on:
   push:
     branches:

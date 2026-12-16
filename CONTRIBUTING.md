@@ -2,7 +2,9 @@
 
 Use Go 1.27.5 or newer. Implement conversions in this repository using only first-party code and the Go standard library. Each route needs a probe, a direct conversion plan, output validation, tests, security review, and documentation. Test successful conversions with an empty executable search path and cover unsupported variants.
 
-Before submitting a change:
+GitHub Actions runs CI on every pull request and every push to `main`. It runs the vulnerability scan and deterministic suite on Windows, macOS, and Linux, runs race tests on macOS and Linux, cross-builds all five release targets, and scans for secrets with Gitleaks. Maintainers can also start CI manually. The release workflow calls CI before building archives.
+
+For local verification, choose the suites relevant to your change.
 
 ```text
 go run ./tools/testsuite full
@@ -14,8 +16,6 @@ go run ./tools/testsuite live -require-live
 `go run ./tools/testsuite all` runs all four suite layers in one command. The runner is code-only and has no Codex or AI dependency. It writes an ignored JSON report and coverage profile under `.verification`. The full layer enforces formatting, whitespace, module integrity, vet, deterministic tests, a statement-coverage floor, and a production build. The release layer runs the pinned vulnerability scanner, validates the release and license contracts, and cross-builds the five supported release targets. The live layer is explicitly enabled and never installs missing software.
 
 The race-enabled command requires a working C compiler.
-
-GitHub Actions runs the CI workflow on every pull request and every push to `main`, testing natively on Windows, macOS, and Linux. Run the same checks locally before pushing: `sh scripts/check.sh` runs the checks in `.github/workflows/ci.yml`, in the same order: the pinned vulnerability scan, the full suite, the race suite, CGO-free cross-builds for Windows amd64, macOS amd64/arm64, and Linux amd64/arm64, and a gitleaks 8.30.1 scan of the full history. It needs gitleaks 8.30.1 and a C compiler. Activate the tracked hooks once per clone with `git config core.hooksPath .githooks` (the check script also does this): `pre-commit` runs fast checks on staged changes and `pre-push` runs the full check. Never bypass them with `--no-verify`. The local check covers only the platform you run it on, so the hosted CI run remains the cross-platform record. The workflow also runs by hand (`workflow_dispatch`) and as the gate inside every release.
 
 Keep built-in conversion tests in the deterministic suite. External reference tests must remain behind `FILE2X_LIVE_TEST=1`, skip with a specific capability reason when optional, and fail on missing programs when `FILE2X_LIVE_REQUIRED=1`. Do not weaken a failing assertion into a skip. Before describing a route as live-tested, exercise it through the public CLI and record the exact environment in `docs/IMPLEMENTATION_LOG.md`.
 
