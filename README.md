@@ -129,7 +129,9 @@ Failures before replacement leave the original installation in place. If replace
 
 ## Build and test
 
-The test runner is ordinary Go code and does not call Codex or any AI service. Use `quick` for a short deterministic check while editing. Use `full` for the normal pre-change or pre-commit gate: it checks formatting, whitespace, module checksums and tidiness, static analysis, deterministic tests, a 65 percent statement-coverage floor, and a production build. Use `release` for the open-source and release audit: it scans for reachable Go vulnerabilities, validates workflow and license contracts, and cross-builds every supported release target with release metadata. Use `all` for the exhaustive local gate: it combines full, race, release, and strict live conversions through every tested engine. The runner streams every command and writes `.verification/test-report.json`; coverage is written to `.verification/coverage.out`.
+GitHub Actions runs CI on pull requests and pushes to `main`. You can also run individual suites locally. The test runner is ordinary Go code and does not call Codex or any AI service.
+
+Use `quick` for a short deterministic check while editing. The `full` suite checks formatting, whitespace, module checksums and tidiness, static analysis, deterministic tests, a 65 percent statement-coverage floor, and a production build. The `release` suite scans for reachable Go vulnerabilities, validates workflow and license contracts, and cross-builds every supported release target with release metadata. The `all` suite combines full, race, release, and strict live conversions through every tested engine. The runner streams every command and writes `.verification/test-report.json` and `.verification/coverage.out`.
 
 Run `go run ./tools/testsuite full` for deterministic checks and `go run ./tools/testsuite race` for race detection. The CLI exposes the same suites as `file2x test full` and `file2x test race` from a source checkout. The optional `live` suite exercises the old adapters for reference comparisons. Those programs are never used for normal CLI conversions.
 

@@ -8,12 +8,10 @@
 - Do not treat completing a change, reaching a milestone, or considering a change important as implicit authorization to commit.
 - When no commit was explicitly authorized, leave the changes uncommitted and report that state to the user.
 
-## Local checks and CI
+## CI
 
-GitHub Actions runs CI on every pull request and every push to `main`. The same checks also run locally, and the local check is the gate before every push.
+GitHub Actions runs CI on every pull request and every push to `main`. The release workflow requires CI to pass before building archives.
 
-- Fresh clone setup (once): `git config core.hooksPath .githooks` (running `sh scripts/check.sh` also sets it).
-- Run `sh scripts/check.sh` before committing. It runs the same checks as `.github/workflows/ci.yml`, in the same order: govulncheck, the deterministic suite, race tests, the five cross-builds, and a gitleaks history scan. It needs gitleaks 8.30.1 and a C compiler.
-- The `pre-commit` hook runs fast checks (whitespace, gofmt, go vet on touched packages, gitleaks on staged changes). The `pre-push` hook runs `scripts/check.sh` and requires a clean working tree.
-- When a commit is authorized (see above), commit directly to `main` with the usual `[TAG] Title` format and push. GitHub CI then runs on `main` as a record. Do not open pull requests unless the user asks for one.
-- Never bypass the hooks with `--no-verify`. If a check fails, fix the cause; do not weaken the check.
+- Run focused tests locally as needed. The full CI suite runs on GitHub.
+- Use signed commits with the usual `[TAG] Title` format on a branch. Changes to `main` require a pull request and passing CI. Only push or open a pull request when authorized.
+- If a check fails, fix the cause without weakening the check.

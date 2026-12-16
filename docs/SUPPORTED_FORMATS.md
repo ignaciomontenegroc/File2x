@@ -99,4 +99,4 @@ CI runs the compiled CLI with an empty `PATH` on Windows, Ubuntu and macOS. Each
 | Linux | amd64, arm64 |
 | macOS | amd64, arm64 |
 
-The macOS and Linux targets are build-verified from this Windows workspace. The CI workflow runs the repository on hosted Windows, macOS, and Ubuntu runners and cross-builds every target in the table. It runs on every pull request, every push to `main`, and as the gate for every release; contributors also run the same checks locally with `scripts/check.sh` before pushing. A hosted runner does not imply native testing of both architectures listed for an operating system. Non-Windows engines are not claimed as locally live-tested here.
+The macOS and Linux targets are build-verified from this Windows workspace. GitHub Actions runs CI on hosted Windows, macOS, and Ubuntu runners and cross-builds every target in the table. It runs on every pull request, every push to `main`, and as the gate for every release. A hosted runner does not imply native testing of both architectures listed for an operating system. Non-Windows engines are not claimed as locally live-tested here.
