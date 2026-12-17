@@ -77,7 +77,11 @@ type isoTrack struct {
 type chunk struct {
 	start, length int64
 	offset        []byte
-	audio         bool
+	keep          bool
+}
+
+func (t isoTrack) keep(to media.Format) bool {
+	return t.Type == "audio" || (t.Type == "video" && to != media.M4A)
 }
 
 func (s *source) movie(from media.Format) ([]byte, int64, int64, error) {
@@ -198,7 +202,7 @@ func (s *source) iso(from, to media.Format) (Info, error) {
 		if err := s.ctx.Err(); err != nil {
 			return Info{}, err
 		}
-		t, err := parseTrack(entry, to)
+		t, err := parseTrack(entry, from, to)
 		if err != nil {
 			return Info{}, err
 		}
@@ -210,15 +214,19 @@ func (s *source) iso(from, to media.Format) (Info, error) {
 		if t.duration > uint64(scale)*maxDuration {
 			return Info{}, errInvalid
 		}
-		if err := t.chunks(&chunks); err != nil {
+		// Validate every chunk, including those omitted from the output.
+		if err := t.chunks(&chunks, t.keep(to)); err != nil {
 			return Info{}, fmt.Errorf("sample table: %w", err)
+		}
+		tracks = append(tracks, t)
+		if t.Type == "metadata" {
+			continue
 		}
 		if t.Type == "audio" {
 			audio++
 		} else {
 			video++
 		}
-		tracks = append(tracks, t)
 		info.Streams = append(info.Streams, t.Stream)
 	}
 	if (from == media.M4A && (video != 0 || audio != 1)) || (from != media.M4A && video == 0) {
@@ -234,7 +242,7 @@ func (s *source) iso(from, to media.Format) (Info, error) {
 			return Info{}, errors.New("overlapping or out-of-range media chunk")
 		}
 		start = c.start + c.length
-		if to != media.M4A || c.audio {
+		if c.keep {
 			total += c.length
 		}
 	}
@@ -261,7 +269,7 @@ func (s *source) iso(from, to media.Format) (Info, error) {
 	pos := int64(len(ftyp) + len(mdat))
 	buf := make([]byte, 256<<10)
 	for _, c := range chunks {
-		if to == media.M4A && !c.audio {
+		if !c.keep {
 			continue
 		}
 		if len(c.offset) == 8 {
@@ -291,10 +299,10 @@ func (s *source) iso(from, to media.Format) (Info, error) {
 	}
 	var body bytes.Buffer
 	for _, t := range tracks {
+		if !t.keep(to) {
+			continue
+		}
 		if to == media.M4A {
-			if t.Type != "audio" {
-				continue
-			}
 			if mvhd[0] == 1 {
 				be.PutUint64(mvhd[24:], t.duration)
 			} else {
@@ -309,10 +317,10 @@ func (s *source) iso(from, to media.Format) (Info, error) {
 	return info, write(s.out, atom("moov", atom("mvhd", mvhd), body.Bytes()))
 }
 
-func parseTrack(b []byte, to media.Format) (isoTrack, error) {
+func parseTrack(b []byte, from, to media.Format) (isoTrack, error) {
 	var t isoTrack
 	tr, err := children(b)
-	if err != nil || tr["tref"] != nil {
+	if err != nil {
 		return t, errInvalid
 	}
 	t.tkhd = tr["tkhd"]
@@ -350,7 +358,7 @@ func parseTrack(b []byte, to media.Format) (isoTrack, error) {
 		return t, err
 	}
 	di, err := children(mi["dinf"])
-	if err != nil || !bytes.Equal(di["dref"], localReference()) {
+	if err != nil || !selfContained(di["dref"], from) {
 		return t, errors.New("requires self-contained media")
 	}
 	st, err := children(mi["stbl"])
@@ -378,15 +386,34 @@ func parseTrack(b []byte, to media.Format) (isoTrack, error) {
 		}
 		t.Type = "audio"
 		t.header = mi.optional("smhd")
+	case "meta":
+		if from != media.MOV {
+			return t, errors.New("unsupported track type")
+		}
+		t.Type = "metadata"
 	default:
 		return t, errors.New("unsupported track type")
 	}
-	err = t.description(st["stsd"], to)
+	// QuickTime timed metadata may refer to the track it describes. Those
+	// references are discarded with the metadata, never copied or resolved.
+	if tr["tref"] != nil && t.Type != "metadata" {
+		return t, errInvalid
+	}
+	err = t.description(st["stsd"], from, to)
 	return t, err
 }
 
-func localReference() []byte {
-	return append([]byte{0, 0, 0, 0, 0, 0, 0, 1}, atom("url ", []byte{0, 0, 0, 1})...)
+func selfContained(dref []byte, from media.Format) bool {
+	if bytes.Equal(dref, localReference("url ")) {
+		return true
+	}
+	// QuickTime also uses an empty alias with the self-contained flag.
+	// Require the exact single entry, excluding any external alias payload.
+	return from == media.MOV && bytes.Equal(dref, localReference("alis"))
+}
+
+func localReference(kind string) []byte {
+	return append([]byte{0, 0, 0, 0, 0, 0, 0, 1}, atom(kind, []byte{0, 0, 0, 1})...)
 }
 
 func (t isoTrack) encode(to media.Format) []byte {
@@ -405,6 +432,6 @@ func (t isoTrack) encode(to media.Format) []byte {
 		tables.Write(t.samples.optional(name))
 	}
 	stbl := atom("stbl", t.stsd, tables.Bytes())
-	minf := atom("minf", t.header, dataHandler, atom("dinf", atom("dref", localReference())), stbl)
+	minf := atom("minf", t.header, dataHandler, atom("dinf", atom("dref", localReference("url "))), stbl)
 	return atom("trak", atom("tkhd", t.tkhd), t.edts, atom("mdia", atom("mdhd", t.mdhd), atom("hdlr", h), minf))
 }
