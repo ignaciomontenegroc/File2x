@@ -38,7 +38,14 @@ const (
 	StatusUpdateAvailable = "update_available"
 	StatusInstalled       = "installed"
 	StatusStaged          = "staged"
+	// StatusDevelopmentBuild is reported only by a check on a build without a
+	// clean stable release version, which cannot be compared with releases.
+	StatusDevelopmentBuild = "development_build"
 )
+
+const sourceBuildRemediation = "to update a build made from source, rebuild it from an up-to-date checkout with `go install -trimpath -buildvcs=false ./cmd/file2x`; otherwise install a tagged File2X release manually"
+
+var errNoStableRelease = apperr.New(apperr.KindDependency, "GitHub has no valid stable File2X release")
 
 type Result struct {
 	Status         string `json:"status"`
@@ -112,18 +119,20 @@ func NewService(currentVersion string, currentDirty bool) *Service {
 }
 
 func (s *Service) Run(ctx context.Context, check bool) (Result, error) {
-	if s.currentDirty {
-		return Result{}, apperr.New(apperr.KindInvalidInput, "cannot safely update a dirty development build; install a tagged File2X release manually")
+	current, versionErr := parseStableVersion(s.currentVersion)
+	development := s.currentDirty || versionErr != nil
+	if development && !check {
+		if s.currentDirty {
+			return Result{}, apperr.New(apperr.KindInvalidInput, "cannot safely update a dirty development build, because its source differs from any published release; "+sourceBuildRemediation)
+		}
+		return Result{}, apperr.New(apperr.KindInvalidInput, fmt.Sprintf("cannot safely update development or invalid build version %q, because it cannot be compared with published releases; %s", s.currentVersion, sourceBuildRemediation))
 	}
-	current, err := parseStableVersion(s.currentVersion)
-	if err != nil {
-		return Result{}, apperr.New(apperr.KindInvalidInput, fmt.Sprintf("cannot safely update development or invalid build version %q; install a tagged File2X release manually", s.currentVersion))
-	}
-	archiveName, _, err := assetContract(s.goos, s.goarch, "v0.0.0")
-	if err != nil {
+	if _, _, err := assetContract(s.goos, s.goarch, "v0.0.0"); err != nil {
 		return Result{}, apperr.Wrap(apperr.KindMissingCapability, "self-update is unsupported on this platform", err)
 	}
-	_ = archiveName
+	if development {
+		return s.checkDevelopmentBuild(ctx)
+	}
 
 	release, err := s.latestStableRelease(ctx)
 	if err != nil {
@@ -198,6 +207,27 @@ func (s *Service) Run(ctx context.Context, check bool) (Result, error) {
 	return result, nil
 }
 
+// checkDevelopmentBuild answers a read-only check for a build that cannot be
+// compared with releases. It reports the latest stable release, if any, so the
+// user can decide whether to install it manually; it never selects an update.
+func (s *Service) checkDevelopmentBuild(ctx context.Context) (Result, error) {
+	result := Result{
+		Status:         StatusDevelopmentBuild,
+		CurrentVersion: s.currentVersion,
+		Platform:       s.goos + "/" + s.goarch,
+	}
+	release, err := s.latestStableRelease(ctx)
+	if errors.Is(err, errNoStableRelease) {
+		return result, nil
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	result.LatestVersion = release.tag
+	result.Asset = release.archive.Name
+	return result, nil
+}
+
 func (s *Service) latestStableRelease(ctx context.Context) (releaseSelection, error) {
 	releases, err := s.fetchStableReleasePages(ctx)
 	if err != nil {
@@ -224,7 +254,7 @@ func (s *Service) latestStableRelease(ctx context.Context) (releaseSelection, er
 		}
 	}
 	if selected == nil {
-		return releaseSelection{}, apperr.New(apperr.KindDependency, "GitHub has no valid stable File2X release")
+		return releaseSelection{}, errNoStableRelease
 	}
 	archiveName, _, platformErr := assetContract(s.goos, s.goarch, selected.TagName)
 	if platformErr != nil {

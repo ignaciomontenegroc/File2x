@@ -65,6 +65,37 @@ func TestUpdateCommandHumanStatuses(t *testing.T) {
 	}
 }
 
+func TestUpdateCommandReportsDevelopmentBuildCheck(t *testing.T) {
+	tests := []struct {
+		name   string
+		latest string
+		want   string
+	}{
+		{name: "with release", latest: "v1.1.0", want: "The latest stable release is v1.1.0."},
+		{name: "without release", want: "No stable File2X release has been published yet."},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			updater := &fakeSelfUpdater{result: updatex.Result{Status: updatex.StatusDevelopmentBuild, CurrentVersion: "dev", LatestVersion: test.latest, Platform: "windows/amd64"}}
+			app := New(&stdout, &stderr, BuildInfo{PublicVersion: "1.0", ReleaseVersion: "dev"})
+			app.updater = updater
+			if err := app.Execute(context.Background(), []string{"update", "--check"}); err != nil {
+				t.Fatal(err)
+			}
+			output := stdout.String()
+			for _, want := range []string{"development build (dev)", test.want, "go install -trimpath -buildvcs=false ./cmd/file2x"} {
+				if !strings.Contains(output, want) {
+					t.Fatalf("output %q does not contain %q", output, want)
+				}
+			}
+			if stderr.Len() != 0 || !updater.check {
+				t.Fatalf("unexpected stderr=%q check=%v", stderr.String(), updater.check)
+			}
+		})
+	}
+}
+
 func TestUpdateCommandJSONSuccessAndFailure(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer

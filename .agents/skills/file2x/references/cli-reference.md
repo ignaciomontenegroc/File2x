@@ -163,7 +163,7 @@ If loading settings fails, check the reported path, permissions and schema. Pres
 
 ## Self-update features
 
-Run `file2x update --check --json` for a read-only network check. Read `data.status` (`up_to_date` or `update_available`), `current_version`, `latest_version` and `platform`. A successful check does not test installation permissions. Dirty, development, prerelease or unversioned builds and unsupported platforms can fail even the check.
+Run `file2x update --check --json` for a read-only network check. Read `data.status` (`up_to_date`, `update_available` or `development_build`), `current_version`, `latest_version` and `platform`. A successful check does not test installation permissions. Dirty, development, prerelease or unversioned builds, including any build from a source checkout (`current_version` `dev`), report `development_build`: they cannot be compared with releases, `latest_version` is the newest stable release or empty when none exists, and `file2x update` refuses to replace them. Update a source build by rebuilding it from an up-to-date checkout. Unsupported platforms fail even the check.
 
 `file2x update --json` targets only the resolved running executable. It uses public stable GitHub releases for Windows amd64 and for Linux or macOS amd64/arm64. It checks the platform archive, download and redirect locations, size, same-release `SHA256SUMS`, safe extraction and candidate public version. A checksum from the same release provides no independent publisher authentication.
 
