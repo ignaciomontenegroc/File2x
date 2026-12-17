@@ -121,7 +121,7 @@ func builtinRoutes() []Route {
 			add(from, []media.Format{pair[1-i]}, SelectionNone, "Frame conversion for GIF, Motion JPEG and supported H.264 intra PCM clips. Audio must be compatible with the destination")
 		}
 	}
-	add(media.MOV, []media.Format{media.MP4}, SelectionNone, "Copies compatible tracks or transcodes supported Motion JPEG and intra PCM clips to H.264 intra PCM")
+	add(media.MOV, []media.Format{media.MP4}, SelectionNone, "Copies compatible audio and video or transcodes supported Motion JPEG and intra PCM clips to H.264 intra PCM. QuickTime timed metadata is omitted")
 	add(media.MP4, []media.Format{media.MOV}, SelectionNone, "Copies compatible tracks or transcodes supported Motion JPEG and intra PCM clips to Motion JPEG")
 	for _, pair := range [][2]media.Format{{media.MKV, media.WebM}, {media.AAC, media.M4A}} {
 		for i, from := range pair {

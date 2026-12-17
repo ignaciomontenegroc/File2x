@@ -1,14 +1,14 @@
-# File2X complete CLI and feature reference
+# File2X CLI reference
 
-Use the target format as the first argument. File2X runs its converters locally in one executable. It reads regular files, checks signatures and containers, and never uploads inputs or downloads codecs. Check the actual executable with `file2x --help`, `file2x formats --json` and `file2x info <input> --json`. An older binary can have different commands and routes even if its public version looks familiar.
+Use `file2x --help` and `file2x formats --json` for the executable you will run. This checkout uses the built-in `file2x` engine. The catalog describes directed format pairs. Only `info` and conversion inspect the actual file.
 
-## Feature map
+## Quick links
 
-- [Choose a conversion](#format-vocabulary-and-declared-routes) and [set output, size, quality and selection](#every-global-and-conversion-flag).
-- [Inspect hyperlink permissions](#persistent-epub-policy-and-security-modes) or [check the installed build](#dependency-features).
-- [Interpret JSON](#json-automation) and [recover from failures](#typed-exit-codes).
+- [Formats and limits](#format-vocabulary-and-declared-routes), [SVG sizing](#svg-sizing) and [GIF frames](#gif-frames)
+- [Conversion flags](#conversion-flags), [selection and modes](#selection-and-modes) and [hyperlink permissions](#hyperlink-permissions)
+- [Diagnostics](#diagnostics), [updates](#self-update), [source tests](#source-test-suites-and-flags), [JSON](#json-automation) and [exit codes](#typed-exit-codes)
 
-## Complete command surface
+## Commands
 
 | Command | Result or effect |
 | --- | --- |
@@ -32,7 +32,7 @@ The nine raster formats are `png`, `jpg`, `gif`, `bmp`, `tiff`, `ico`, `webp`, `
 
 | Input | Output | Practical limits |
 | --- | --- | --- |
-| Any of the nine raster formats | Any of the other eight, or `pdf` | Multi-item handling depends on the route. Check [selection](#conversion-control-behavior) before exporting an animation, multipage TIFF or icon. |
+| Any of the nine raster formats | Any of the other eight, or `pdf` | Multi-item handling depends on the route. Check [selection](#selection-and-modes) before exporting an animation, multipage TIFF or icon. |
 | `psd` | All nine raster formats or `pdf` | Uses the saved 8-bit or 16-bit RGB or grayscale composite. Layers cannot be selected or edited. |
 | `svg` | All nine raster formats or `pdf` | Rasterizes supported static shapes, paths, transforms, fills, strokes and local linear or radial gradients such as `fill="url(#sky)"`. Gradient references must stay local and use the default `pad` spread. PDF output embeds a raster image. Text, filters, masks, clipping and embedded images can prevent rendering. |
 | `pdf` | All nine raster formats | One page per conversion, including for GIF, TIFF and ICO. Supports classic cross-reference tables, simple text, paths and images. Other pages can prevent a file from passing inspection. Complex fonts, annotations, encryption and unsupported operators may block rendering. Glyphs can differ. |
@@ -40,7 +40,7 @@ The nine raster formats are `png`, `jpg`, `gif`, `bmp`, `tiff`, `ico`, `webp`, `
 | `wav`, `aiff`, `flac` | The other two, or `mp3` | Integer PCM only. MP3 encoding is lossy, requires mono or stereo and may resample. |
 | `mp3` | `wav`, `aiff`, `flac` | Supported MPEG-1 Layer III streams at 32, 44.1 or 48 kHz. |
 | `aac` (ADTS), `m4a` | The other container | Copy compatible AAC-LC packets. Container-specific metadata can be lost. |
-| `mp4`, `mov` | Each other, or `m4a` | Copy compatible tracks. M4A extraction requires exactly one AAC-LC track. See frame conversion below for resizing. |
+| `mp4`, `mov` | Each other, or `m4a` | Copy compatible video and audio. Check `limitations` for omissions such as QuickTime timed metadata on MOV to MP4. M4A extraction requires exactly one AAC-LC track. |
 | `mkv`, `webm` | The other container | Copy compatible VP8, VP9 or AV1 video and Opus or Vorbis audio. |
 | `gif`, `avi`, `mov`, `mp4` | Any of the other three | Frame conversion for GIF, Motion JPEG and a limited H.264 intra PCM profile. Only compatible mono or stereo PCM16 audio can be preserved. GIF rejects audio. MP4 frame output can be very large. |
 
@@ -48,15 +48,37 @@ Target names ignore case and a leading dot. `jpeg` and `jpe` normalize to `jpg`,
 
 ### Image behavior
 
-- JPEG, PNG and still WebP inputs automatically apply valid EXIF orientation before resizing. `info` reports oriented dimensions and, for values 2 through 8, `data.metadata.exif_orientation`. Missing, malformed or out-of-scan metadata can leave the orientation unchanged. Check the pixels if orientation matters. Do not assume other metadata survives.
+- JPEG, PNG and still WebP inputs automatically apply valid EXIF orientation before resizing. `info` reports oriented dimensions and, for values 2 through 8, `data.metadata.exif_orientation`. Missing, malformed or out-of-scan metadata can leave the orientation unchanged. Check the pixels if orientation matters. TIFF handles orientation per page. Do not assume other metadata survives or ICC profiles are applied.
 - WebP reads still VP8 and VP8L. The lossless writer allows at most 16 million pixels and 16,384 pixels per edge. Animated WebP is unsupported.
 - HEIC supports a single HEVC intra PCM picture and writes opaque 8-bit 4:2:0. AVIF requires single-tile lossless 8-bit identity RGB with 4 × 4 DC prediction. Most phone HEICs and typical lossy AVIFs fall outside these profiles.
-- GIF has at most 256 colors and binary transparency per frame. Preserving raster items preserves their count, without a guarantee of animation timing. ICO entries fit within 256 × 256. Use `--icon-sizes` for square variants.
-- Size flags accept larger numbers than some codecs can render. For example, SVG rasterization allows 8,192 pixels per side and 16,777,216 total pixels. At `--density 96` an SVG with no explicit output size renders at its natural CSS pixel size. The default 144 DPI scales it by 1.5.
+- ICO entries fit within 256 × 256. Use `--icon-sizes` for square variants. The top-level dimensions in `metadata` describe the first entry. Check `icon_sizes` for the complete set.
+- For rendered PDF graphics, reduce `--density` if the page exceeds the 32-million-pixel rendering limit. Width and height bounds resize the rendered image afterward. For direct extraction of a full-page image at its original resolution, use the original DPI.
 
-## Every global and conversion flag
+### SVG sizing
 
-Global flags can also appear on subcommands. Conversion flags belong on `file2x <format> ...`. Only the [hyperlink overrides](#persistent-epub-policy-and-security-modes) are shared with `info`.
+`info` checks the natural size at 96 DPI. Conversion uses 144 DPI by default (1.5 times the natural dimensions), or `--density 96` for natural size. A positive `--width` or `--height` takes precedence. With both, File2X fits the aspect ratio inside the box. The raster must fit within 8,192 pixels per side and 16,777,216 pixels total.
+
+For example, a 12,000 × 6,000 SVG fails natural-size inspection with `invalid_input` and `SVG raster exceeds`. A 1,200 × 400 box produces an 800 × 400 PNG. When this specific size error occurs, try the bounded conversion if it meets the request. Conversion runs its own preflight. Stop for security findings or unsupported SVG content.
+
+```text
+file2x info "wide.svg" --json
+file2x png "wide.svg" --width 1200 --height 400 -o "wide.png" --json
+file2x info "wide.png" --json
+```
+
+For a square icon set, use `--icon-sizes` alone. File2X fits the SVG into a working raster four times the largest requested edge before producing the entries. The same limits apply to that raster.
+
+### GIF frames
+
+For still exports, `--select N` returns the composed canvas at frame N, including earlier pixels that are still visible. An opaque partial first frame uses the global background color outside its bounds. When a frame requests restoration to background, File2X clears just that frame's rectangle. It uses transparency if the relevant frame palette has a transparent entry or the global background is missing or invalid. Otherwise it restores the global color.
+
+Check an untouched pixel and a previously painted region on a later frame. `--background transparent` cannot erase an opaque GIF background. GIF output has at most 256 colors and binary transparency per frame.
+
+Raster routes can preserve items but discard animation timing. For a timed clip, use a GIF-to-video route without `--select`. The animation plays once, with a 100 ms fallback for unspecified delays. Video-to-GIF rejects audio and rounds cumulative timing to centiseconds.
+
+## Conversion flags
+
+Global flags can also appear on subcommands. Conversion flags belong on `file2x <format> ...`. Only the [hyperlink overrides](#hyperlink-permissions) are shared with `info`.
 
 | Flag | Default | Behavior |
 | --- | --- | --- |
@@ -66,7 +88,7 @@ Global flags can also appear on subcommands. Conversion flags belong on `file2x 
 | `-o, --output <path>` | generated | Exact destination for one input. Mutually exclusive with `--output-dir`. Match the extension to the requested format. |
 | `--output-dir <directory>` | beside each input | Generate names from each source stem and the canonical target extension. Missing output directories are created as needed. |
 | `--overwrite` | off | Replace an existing regular output after validation. Source-identical destinations, directories, symbolic links and reparse points are rejected. |
-| `--mode <mode>` | `auto` | Accepts `auto`, `copy` or `transcode`. See [mode and selection](#conversion-control-behavior). |
+| `--mode <mode>` | `auto` | Accepts `auto`, `copy` or `transcode`. See [mode and selection](#selection-and-modes). |
 | `--jobs <n>` | `0` | 0 to 64. Automatic scheduling uses one worker if a video input is present, otherwise up to four within CPU and input limits. Explicit values are capped at the input count. |
 | `--select <n>` | `0` | Zero omits selection. A positive 1-based index chooses one item where supported. |
 | `--width <px>`, `--height <px>` | `0` each | 0 to 1,000,000 per axis. One positive dimension preserves aspect ratio. Two fit a box. Can enlarge as well as shrink. For image conversions, PDF pages and supported frame conversions only. |
@@ -78,7 +100,7 @@ Global flags can also appear on subcommands. Conversion flags belong on `file2x 
 | `--no-progress` | off | Suppress the ETA and interactive bar on stderr. Redirection alone suppresses only the bar. |
 | `--high-assurance` | off | Require OS-level containment for EPUB conversion. Currently fails closed because that isolation is unavailable. |
 
-### Conversion control behavior
+### Selection and modes
 
 Match the target in `info --json` under `data.routes`. Each route has a `selection` policy. Flags apply to every input in one invocation.
 
@@ -89,7 +111,9 @@ Match the target in `info --json` under `data.routes`. Each route has a `selecti
 | `flatten_composite` | PSD uses the saved composite. Omit `--select`. |
 | `none` | Omit `--select`. This includes SVG, Office, EPUB, audio and video routes, including GIF-to-video. |
 
-`--mode auto` prefers compatible packet copy. `--mode copy` requires it. For MP4 and MOV, requesting a size or `--mode transcode` requires frame decoding. A file that can be copied may still lack a supported decoder. Ordinary compressed H.264 and HEVC cannot be resized or converted to GIF. MKV/WebM, ADTS/M4A and M4A extraction are copy-only. Copy rejects resizing.
+`--mode auto` prefers compatible packet copy. `--mode copy` requires it. Verify the returned `method` and compare audio and video streams. Packet copy can discard container metadata. For MP4 to MOV or MOV to MP4, requesting a size or `--mode transcode` requires frame decoding. A file that can be copied may still lack a supported decoder. Ordinary compressed H.264 and HEVC cannot be resized or converted to GIF. MKV/WebM, ADTS/M4A and M4A extraction are copy-only. Copy rejects resizing. AVI and MOV frame outputs use Motion JPEG. MP4 frame output uses H.264 intra PCM.
+
+### Artwork and backgrounds
 
 For an SVG with embedded Content Credentials, `info` can report `c2pa_manifest` in `data.detection.features`. Conversion leaves the original file intact and omits the manifest from the output. File2X does not verify the credentials. Keep the source when provenance matters.
 
@@ -109,15 +133,16 @@ file2x info app.ico --json
 file2x tiff report.pdf --select 3 --density 200 -o page-3.tiff --json
 file2x ico report.pdf --select 2 --icon-sizes 32,128 --background white -o page-2.ico --json
 file2x png animation.gif --select 4 -o frame-4.png --json
+file2x mov animation.gif --width 640 -o animation.mov --json
 file2x webp photo.jpg poster.psd --webp-quality 85 --output-dir previews --json
 file2x flac recording.wav --json
-file2x mov clip.mp4 --mode copy --json
+file2x mp4 clip.mov --mode copy -o remuxed.mp4 --json
 file2x m4a clip.mp4 --mode copy --json
 ```
 
 The last two examples require compatible tracks. Inspect `data.metadata.streams` and `data.unavailable_routes` before choosing a media route.
 
-## Every command-specific flag
+## Command-specific flags
 
 | Command | Flag | Effect |
 | --- | --- | --- |
@@ -129,7 +154,7 @@ The last two examples require compatible tracks. Inspect `data.metadata.streams`
 | `test` | `--coverage-min <n>` | Set the deterministic statement coverage floor from 0 to 100, default 65. |
 | `test` | `--require-live` | Fail if a live reference engine is unavailable. Implicit for `all`. |
 
-## Persistent EPUB policy and security modes
+## Hyperlink permissions
 
 Use `file2x config show --json` for `data.path`, `data.settings` and `data.effective_policy`. All nine permissions start disabled. `file2x settings` serves a private loopback page until Ctrl+C or 15 minutes of inactivity. Keep it running while editing and keep the URL private. Saving persists the choices. If another edit wins a revision conflict, reload and review before saving again.
 
@@ -149,9 +174,9 @@ file2x info book.epub --allow-external-hyperlinks=false --epub-allow-https-hyper
 
 For a persistent key, remove `--` and replace the first hyphen with a dot. For example, `file2x config set office.allow-https-hyperlinks true --json` saves the Office HTTPS permission. Verify with `config show --json`. The legacy `epub.allow-external-hyperlinks` setting changes all three EPUB schemes together. Scheme flags override the aggregate flag regardless of argument order, and both override saved settings.
 
-Permissions cover validated passive links only, including canonical Office relationships, SVG anchors, EPUB anchors and allowed HTTP(S) EPUB accessibility metadata. Mailto is address-only. File2X never fetches these links. Do not promise clickable output. Remote resources, scripts, macros, active content and unsafe references stay blocked. Link permissions cannot satisfy `--high-assurance`.
+Permissions cover validated passive links only, including canonical Office relationships, SVG anchors, EPUB anchors and allowed HTTP(S) EPUB accessibility metadata. Mailto is address-only. File2X never fetches these links. Permitted links retain visible content only. Remote resources, scripts, macros, active content and unsafe references stay blocked. Link permissions cannot satisfy `--high-assurance`.
 
-## Dependency features
+## Diagnostics
 
 `file2x doctor --json` reports `data.healthy`, `routes`, `engines`, `security` and `capability_gaps`. Health means at least one path is available. `file2x deps status --json` reports `data.platform`, `engines` and `paths`. The CLI has no dependency install, remove or audit command. External tools cannot add missing routes.
 
@@ -161,9 +186,9 @@ Permissions cover validated passive links only, including canonical Office relat
 
 If loading settings fails, check the reported path, permissions and schema. Preserve the existing file before any repair. An explicit legacy EPUB override can start from denied defaults when settings cannot be read. Saving the legacy aggregate in that state can reset unrelated permissions.
 
-## Self-update features
+## Self-update
 
-Run `file2x update --check --json` for a read-only network check. Read `data.status` (`up_to_date` or `update_available`), `current_version`, `latest_version` and `platform`. A successful check does not test installation permissions. Dirty, development, prerelease or unversioned builds and unsupported platforms can fail even the check.
+Run `file2x update --check --json` for a read-only network check. Read `data.status` (`up_to_date`, `update_available` or `development_build`), `current_version`, `latest_version` and `platform`. A successful check does not test installation permissions. Dirty, development, prerelease or unversioned builds, including any build from a source checkout (`current_version` `dev`), report `development_build`: they cannot be compared with releases, `latest_version` is the newest stable release or empty when none exists, and `file2x update` refuses to replace them. Update a source build by rebuilding it from an up-to-date checkout. Unsupported platforms fail even the check.
 
 `file2x update --json` targets only the resolved running executable. It uses public stable GitHub releases for Windows amd64 and for Linux or macOS amd64/arm64. It checks the platform archive, download and redirect locations, size, same-release `SHA256SUMS`, safe extraction and candidate public version. A checksum from the same release provides no independent publisher authentication.
 
@@ -171,13 +196,13 @@ Run `file2x update --check --json` for a read-only network check. Read `data.sta
 - On Windows, `staged` means a helper will attempt replacement after the original process exits. Wait for it, then run the exact executable's `version --json` and `update --check --json` before claiming completion.
 - On failure, retain reported helper and backup paths. If the updater cannot prove the installation state, inspect the resolved executable before retrying.
 
-## Version feature
+## Version
 
 `file2x version` prints a compact value such as `file2x version 1.0`. `file2x version --json` reports `data.version`. This public value omits the full release tag, commit, dirty state and build date. Use help and route inspection to confirm individual features.
 
 ## Source test suites and flags
 
-From inside the source checkout, `file2x test` locates `go.mod` and `tools/testsuite/main.go` and runs the suite with Go. It defaults to `full`, streams text and writes `.verification/test-report.json`. `--json` fails before running tests. Check the report belongs to the current run.
+From inside the source checkout, `file2x test` locates `go.mod` and `tools/testsuite/main.go` and runs the suite with Go. It defaults to `full`, streams text and writes `.verification/test-report.json`. `--json` fails before running tests. The CLI `--timeout` does not bound the suite. Check the report belongs to the current run.
 
 | Suite | Coverage |
 | --- | --- |
@@ -196,7 +221,7 @@ Capture stdout separately from stderr. For a completed result command, require a
 
 1. `formats` returns `data.paths` and `data.engines`. A catalog path describes a format pair.
 2. For `info`, check `data.detection.security_risks` first. A blocked file can return exit 0 and `ok: true` with `data.targets: []`. The `rejection` field is optional, and `metadata`, `routes` and `unavailable_routes` can be absent. Stop on a rejection.
-3. Otherwise, match the target in `data.targets` and check `data.routes[].selection` and `limitations`. Read `data.unavailable_routes[]` for a `target` and `reason`. Inspection evaluates automatic mode without resizing. Requested flags or full decoding can still fail.
+3. Match the canonical target against `data.routes[].to` and read that route's `selection` and `limitations`. Unavailable entries use `data.unavailable_routes[].target` and `reason`. Inspection evaluates automatic mode without resizing. Check [SVG sizing](#svg-sizing) for natural-size failures. Specific options or full decoding can still fail after successful inspection.
 4. Conversion success has `command: "convert"` and an input-ordered `data` array, even for one input. Each item reports absolute `input` and `output` paths, `source`, `target`, `engine`, `requested_mode`, `method`, `speed`, `bytes` and `timings`. Optional fields include `selection`, `preserved_all` and `limitations`. Inspect the output itself for dimensions, item counts and icon sizes.
 
 The first example abbreviates a successful conversion. The second shows a flag error from a separate invocation.
@@ -216,8 +241,8 @@ Use `error.kind`, `error.message` and `error.exit_code` together. A kind can des
 | Exit | Kind | Next step |
 | --- | --- | --- |
 | 0 | Success | Verify the operation-specific result above. |
-| 1 | `internal` | Check diagnostics or the source test report. |
-| 2 | `invalid_input` | Check syntax, flags, file access, signature, security findings and selection bounds. |
+| 1 | `internal` | Check diagnostics or the source test report. On Windows, `apply owner-only directory ACL` indicates that File2X could not secure its staging directory. Use an authorized location and execution context that support private staging. |
+| 2 | `invalid_input` | Check syntax, access, signature, security findings and selection bounds. For `SVG raster exceeds`, see [SVG sizing](#svg-sizing). |
 | 3 | `missing_capability` | Check this build and platform with `doctor` and `deps status`. |
 | 4 | `unsupported_conversion` | Compare `formats` with `info`. Check the requested mode, resize and stream profile. |
 | 5 | `engine_failure` | Inspect the converter diagnostic and input profile. |

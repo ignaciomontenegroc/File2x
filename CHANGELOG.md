@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-17
+
 ### Security
 
 - Require Go 1.27.4, the 2026-11-10 security release that fixes standard library and toolchain vulnerabilities (#20).
@@ -43,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Preserve transparent backgrounds when converting SVG to PNG.
 - Detect Homebrew's `imagemagick-full` for SVG conversion on macOS without relaxing ImageMagick security restrictions.
+- Report `development_build` from `file2x update --check` on source, prerelease and dirty builds instead of failing, and explain how to update a build made from source when `file2x update` refuses one.
 
 ## 0.1.0 - 2026-08-02 (pre-public)
 

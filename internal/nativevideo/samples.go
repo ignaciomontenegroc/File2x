@@ -1,6 +1,7 @@
 package nativevideo
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 
@@ -11,7 +12,7 @@ func table(b []byte, width int) bool {
 	return len(b) >= 8 && (len(b)-8)%width == 0 && int(be.Uint32(b[4:])) == (len(b)-8)/width
 }
 
-func (t isoTrack) chunks(out *[]chunk) error {
+func (t isoTrack) chunks(out *[]chunk, keep bool) error {
 	st := t.samples
 	sizes, runs, offsets := st["stsz"], st["stsc"], st["stco"]
 	width := 4
@@ -98,7 +99,7 @@ func (t isoTrack) chunks(out *[]chunk) error {
 			if width == 8 {
 				start = int64(be.Uint64(offset))
 			}
-			*out = append(*out, chunk{start, length, offset, t.Type == "audio"})
+			*out = append(*out, chunk{start, length, offset, keep})
 		}
 	}
 	if sample != count {
@@ -107,11 +108,17 @@ func (t isoTrack) chunks(out *[]chunk) error {
 	return nil
 }
 
-func (t *isoTrack) description(b []byte, to media.Format) error {
+func (t *isoTrack) description(b []byte, from, to media.Format) error {
 	if len(b) < 24 || be.Uint32(b) != 0 || be.Uint32(b[4:]) != 1 || int(be.Uint32(b[8:])) != len(b)-8 || be.Uint16(b[22:]) != 1 {
 		return errInvalid
 	}
 	codec, entry := string(b[12:16]), b[16:]
+	if t.Type == "metadata" {
+		if codec != "mebx" {
+			return fmt.Errorf("unsupported metadata sample entry %q", codec)
+		}
+		return nil
+	}
 	if t.Type == "video" {
 		if len(entry) < 78 {
 			return errInvalid
@@ -122,6 +129,13 @@ func (t *isoTrack) description(b []byte, to media.Format) error {
 			return errInvalid
 		}
 		ex, err := children(entry[78:])
+		// QuickTime image descriptions can end in a four-byte zero
+		// terminator. Strip it only at a validated extension boundary.
+		if err != nil && from == media.MOV && bytes.HasSuffix(entry[78:], []byte{0, 0, 0, 0}) {
+			entry = entry[:len(entry)-4]
+			ex, err = children(entry[78:])
+			b = append(b[:8:8], atom(codec, entry)...)
+		}
 		if err != nil || ex["sinf"] != nil {
 			return errInvalid
 		}

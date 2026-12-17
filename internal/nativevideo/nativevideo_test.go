@@ -96,6 +96,83 @@ func TestRemux(t *testing.T) {
 	}
 }
 
+func TestQuickTimeCameraMOV(t *testing.T) {
+	// Add a timed metadata sample at the end of the fixture's mdat. Existing
+	// audio and video offsets stay valid because moov is the last box.
+	src := load(t, fixture(media.MOV))
+	mdat := bytes.Index(src, []byte("mdat")) - 4
+	moov := bytes.Index(src, []byte("moov")) - 4
+	payload := []byte("camera metadata")
+	words := func(values ...uint32) []byte {
+		var b []byte
+		for _, v := range values {
+			b = be.AppendUint32(b, v)
+		}
+		return b
+	}
+	tkhd := make([]byte, 84)
+	copy(tkhd[12:], words(3, 0, 600))
+	mdhd := make([]byte, 24)
+	copy(mdhd[12:], words(1000, 600))
+	hdlr := make([]byte, 24)
+	copy(hdlr[4:], "mhlrmeta")
+	stbl := atom("stbl",
+		atom("stsd", words(0, 1), atom("mebx", words(0, 1))),
+		atom("stts", words(0, 1, 1, 600)), atom("stsc", words(0, 1, 1, 1, 1)),
+		atom("stsz", words(0, uint32(len(payload)), 1)), atom("stco", words(0, 1, uint32(moov))))
+	minf := atom("minf", atom("dinf", atom("dref", localReference("alis"))), stbl)
+	meta := atom("trak", atom("tkhd", tkhd), atom("tref", atom("cdsc", words(1))),
+		atom("mdia", atom("mdhd", mdhd), atom("hdlr", hdlr), minf))
+	b := bytes.Join([][]byte{src[:mdat], atom("mdat", src[mdat+8:moov], payload),
+		atom("moov", src[moov+8:], meta)}, nil)
+	b = bytes.ReplaceAll(b, localReference("url "), localReference("alis"))
+	// Replace the fixture's 16-byte pixel aspect ratio box with a 12-byte
+	// extension and QuickTime's four-byte terminator.
+	i := bytes.Index(b, []byte("pasp")) - 4
+	copy(b[i:], append(atom("free", words(0)), words(0)...))
+
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "camera.mov"), filepath.Join(dir, "out.mp4")
+	if err := os.WriteFile(in, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	want, err := Probe(t.Context(), fixture(media.MOV), media.MOV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Probe(t.Context(), in, media.MOV); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("camera probe: %+v, %v", got, err)
+	}
+	if err := Convert(t.Context(), in, out, media.MOV, media.MP4, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Probe(t.Context(), out, media.MP4); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("MP4 probe: %+v, %v", got, err)
+	}
+	dst := load(t, out)
+	if !bytes.Contains(dst, atom("mdat", src[mdat+8:moov])) || bytes.Contains(dst, []byte("mebx")) || bytes.Contains(dst, payload) {
+		t.Fatal("expected only the original audio and video samples")
+	}
+	for name, pos := range map[string]int{
+		"external video alias":    bytes.Index(b, []byte("alis")) + 7,
+		"external metadata alias": bytes.LastIndex(b, []byte("alis")) + 7,
+		"bad terminator":          i + 15,
+		"bad metadata offset":     bytes.LastIndex(b, []byte("stco")) + 12,
+		"unknown metadata codec":  bytes.LastIndex(b, []byte("mebx")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := bytes.Clone(b)
+			bad[pos] ^= 1
+			if err := os.WriteFile(in, bad, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Probe(t.Context(), in, media.MOV); err == nil {
+				t.Fatal("accepted invalid camera file")
+			}
+		})
+	}
+}
+
 func blocks(t *testing.T, b []byte) []byte {
 	t.Helper()
 	var out []byte

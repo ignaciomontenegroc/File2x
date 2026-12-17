@@ -193,6 +193,76 @@ func TestRunRejectsUnsupportedAndDevelopmentBuildsBeforeNetwork(t *testing.T) {
 	if _, err := dirty.service.Run(context.Background(), false); err == nil || !strings.Contains(err.Error(), "dirty development build") {
 		t.Fatalf("expected dirty build rejection, got %v", err)
 	}
+	if dirty.releaseRequests != 0 {
+		t.Fatal("dirty build unexpectedly performed network I/O")
+	}
+
+	unsupported := newServiceFixture(t, "dev", "v1.1.0")
+	unsupported.service.goos = "freebsd"
+	if _, err := unsupported.service.Run(context.Background(), true); err == nil || !strings.Contains(err.Error(), "unsupported") {
+		t.Fatalf("expected unsupported platform error for a development build check, got %v", err)
+	}
+	if unsupported.releaseRequests != 0 {
+		t.Fatal("unsupported platform unexpectedly performed network I/O for a development build check")
+	}
+}
+
+func TestCheckReportsDevelopmentBuildsWithoutSelectingAnUpdate(t *testing.T) {
+	cases := []struct {
+		name    string
+		current string
+		dirty   bool
+	}{
+		{name: "development", current: "dev"},
+		{name: "unversioned", current: ""},
+		{name: "prerelease", current: "v1.1.0-beta.1"},
+		{name: "dirty", current: "v1.0.0", dirty: true},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newServiceFixture(t, test.current, "v1.1.0")
+			fixture.service.currentDirty = test.dirty
+			result, err := fixture.service.Run(context.Background(), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := Result{Status: StatusDevelopmentBuild, CurrentVersion: test.current, LatestVersion: "v1.1.0", Platform: "windows/amd64", Asset: fixture.archiveName}
+			if result != want {
+				t.Fatalf("result = %+v, want %+v", result, want)
+			}
+			if fixture.releaseRequests != 1 || fixture.archiveRequests != 0 || fixture.checksumRequests != 0 || fixture.installer.calls != 0 {
+				t.Fatalf("check mutated state: releases=%d archive=%d checksum=%d calls=%d", fixture.releaseRequests, fixture.archiveRequests, fixture.checksumRequests, fixture.installer.calls)
+			}
+		})
+	}
+
+	t.Run("no stable release", func(t *testing.T) {
+		fixture := newServiceFixture(t, "dev", "v1.1.0")
+		fixture.releasePages = map[int][]githubRelease{1: {{TagName: "v1.2.0-rc.1"}}}
+		result, err := fixture.service.Run(context.Background(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Status != StatusDevelopmentBuild || result.LatestVersion != "" || result.Asset != "" {
+			t.Fatalf("unexpected result without a stable release: %+v", result)
+		}
+	})
+
+	t.Run("release query failure", func(t *testing.T) {
+		fixture := newServiceFixture(t, "dev", "v1.1.0")
+		fixture.releaseStatus = http.StatusInternalServerError
+		if _, err := fixture.service.Run(context.Background(), true); err == nil || !strings.Contains(err.Error(), "cannot query GitHub releases") {
+			t.Fatalf("expected release query failure, got %v", err)
+		}
+	})
+}
+
+func TestStableBuildStillFailsWithoutStableRelease(t *testing.T) {
+	fixture := newServiceFixture(t, "v1.0.0", "v1.1.0")
+	fixture.releasePages = map[int][]githubRelease{1: {}}
+	if _, err := fixture.service.Run(context.Background(), true); err == nil || !strings.Contains(err.Error(), "no valid stable File2X release") {
+		t.Fatalf("expected missing release error, got %v", err)
+	}
 }
 
 func TestRunHandlesHTTPTimeoutAndUntrustedRedirect(t *testing.T) {

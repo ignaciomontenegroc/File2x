@@ -53,6 +53,12 @@ func (a *App) updateCommand() *cobra.Command {
 				_, _ = fmt.Fprintf(a.out, "Updated File2X from %s to %s at %s.\n", result.CurrentVersion, result.LatestVersion, result.Executable)
 			case updatex.StatusStaged:
 				_, _ = fmt.Fprintf(a.out, "File2X %s is staged and will finish installing automatically after this process exits.\n", result.LatestVersion)
+			case updatex.StatusDevelopmentBuild:
+				latest := "No stable File2X release has been published yet."
+				if result.LatestVersion != "" {
+					latest = fmt.Sprintf("The latest stable release is %s.", result.LatestVersion)
+				}
+				_, _ = fmt.Fprintf(a.out, "This File2X executable is a development build (%s), so self-update cannot compare it with published releases. %s\nTo update a build made from source, rebuild it from an up-to-date checkout with `go install -trimpath -buildvcs=false ./cmd/file2x`.\n", result.CurrentVersion, latest)
 			default:
 				return apperr.New(apperr.KindInternal, "self-update returned an unknown status")
 			}
