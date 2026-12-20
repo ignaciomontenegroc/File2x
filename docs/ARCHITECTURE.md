@@ -18,7 +18,7 @@ The CLI constructs an `engine.BuiltinRegistry`. It has no process runner, execut
 | `imageorient` | Bounded JPEG, PNG and WebP EXIF inspection and lossless pixel reorientation before resizing |
 | `nativepages` | TIFF and ICO containers and item selection |
 | `nativewebp`, `vp8encode` | Still VP8 and VP8L WebP decoding, lossless and quality-controlled encoding, alpha |
-| `nativeavif`, `nativeheic` | AV1 lossless RGB stills and HEVC intra PCM stills in ISO media containers |
+| `nativeavif`, `nativeheic` | AV1 lossless RGB stills, HEVC intra PCM stills and selected transform-coded HEVC image grids in ISO media containers |
 | `nativesvg` | SVG parsing, local gradient paints, bounded geometry and antialiased rasterization |
 | `imagepdf` | Lossless image PDF generation and extraction, bounded text and graphics rendering |
 | `nativedoc` | DOCX, XLSX, PPTX and EPUB layout, text PDF generation and validation |
