@@ -1,6 +1,8 @@
 package nativeheic
 
 import (
+	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"io"
@@ -9,22 +11,58 @@ import (
 // DecodeConfig validates the item, parameter sets and slice header without
 // allocating an image or entropy decoding the coding tree.
 func DecodeConfig(r io.Reader) (image.Config, error) {
-	info, _, err := readPicture(r)
+	bounds, _, err := readImage(r, false)
 	if err != nil {
 		return image.Config{}, err
 	}
-	return image.Config{Width: info.width, Height: info.height, ColorModel: color.YCbCrModel}, nil
+	return image.Config{Width: bounds.Dx(), Height: bounds.Dy(), ColorModel: color.YCbCrModel}, nil
 }
 
-// Decode returns full-range 4:2:0 samples from a single IDR intra PCM
-// picture. Unsupported coding tools produce an error instead of an
-// approximation of the decoded image.
+// Decode reconstructs the primary SDR image.
 func Decode(r io.Reader) (image.Image, error) {
-	info, data, err := readPicture(r)
+	_, img, err := readImage(r, true)
+	return img, err
+}
+
+func readImage(r io.Reader, pixels bool) (image.Rectangle, image.Image, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxFileSize+1))
 	if err != nil {
-		return nil, err
+		return image.Rectangle{}, nil, err
 	}
-	return info.decode(data)
+	if len(data) > maxFileSize {
+		return image.Rectangle{}, nil, errInvalid
+	}
+	l, err := demux(data)
+	if err != nil {
+		return image.Rectangle{}, nil, err
+	}
+	var dst *image.YCbCr
+	total := 0
+	for i, p := range l.tiles {
+		s, slice, err := readPicture(p)
+		if err != nil {
+			return image.Rectangle{}, nil, fmt.Errorf("tile %d: %w", i+1, err)
+		}
+		total += s.cw * s.ch
+		if total > maxPixels {
+			return image.Rectangle{}, nil, errDimensions
+		}
+		if !pixels {
+			continue
+		}
+		img, err := s.decode(slice)
+		if err != nil {
+			return image.Rectangle{}, nil, fmt.Errorf("tile %d: %w", i+1, err)
+		}
+		if len(l.tiles) == 1 && l.rotation == 0 && img.Bounds() == l.bounds() {
+			return l.bounds(), img, nil
+		}
+		if dst == nil {
+			dst = image.NewYCbCr(l.bounds(), image.YCbCrSubsampleRatio420)
+		}
+		l.place(dst, img.(*image.YCbCr), i)
+	}
+	return l.bounds(), dst, nil
 }
 
 type stream struct {
@@ -34,24 +72,18 @@ type stream struct {
 	minCU, ctu, minPCM, maxPCM int
 	qp, extraBits              int
 
-	fullRange, outputFlag, sao bool
-	chromaOffsets, loopAcross  bool
-	deblockOff, override       bool
+	fullRange, outputFlag, sao     bool
+	chromaOffsets, loopAcross      bool
+	deblockOff, override           bool
+	scaling, wpp, signHide, smooth bool
+	saoY, saoC                     bool
+	chromaQP, beta, tc, qg         int
+	rowEnds                        []int
 }
 
-func readPicture(r io.Reader) (stream, []byte, error) {
+func readPicture(pic picture) (stream, []byte, error) {
 	var info stream
-	data, err := io.ReadAll(io.LimitReader(r, maxFileSize+1))
-	if err != nil {
-		return info, nil, err
-	}
-	if len(data) > maxFileSize {
-		return info, nil, errInvalid
-	}
-	pic, err := demux(data)
-	if err != nil {
-		return info, nil, err
-	}
+	var err error
 	info.width, info.height = pic.width, pic.height
 	info.fullRange = pic.fullRange
 	h := pic.config
@@ -73,7 +105,7 @@ func readPicture(r io.Reader) (stream, []byte, error) {
 			return info, nil, errInvalid
 		}
 		unit := cfg.take(int(cfg.number(2)))
-		params[kind-32], err = rbsp(unit, kind)
+		params[kind-32], err = rbsp(bytes.Clone(unit), kind)
 		if err != nil {
 			return info, nil, err
 		}
@@ -99,12 +131,48 @@ func readPicture(r io.Reader) (stream, []byte, error) {
 	if kind != 19 && kind != 20 {
 		return info, nil, errUnsupported
 	}
-	buf, err := rbsp(sample.data, kind)
+	buf, err := rbsp(bytes.Clone(sample.data), kind)
 	if err != nil {
 		return info, nil, err
 	}
 	slice, err := info.sliceHeader(bitReader{buf: buf})
+	if err == nil && len(info.rowEnds) > 0 {
+		err = info.mapRowEnds(sample.data[2:], len(buf)-len(slice))
+	}
 	return info, slice, err
+}
+
+// The entry point distances count emulation prevention bytes. Translate
+// them to absolute offsets in the unescaped CABAC payload for validation.
+func (s *stream) mapRowEnds(escaped []byte, header int) error {
+	i, decoded, zeros := 0, 0, 0
+	advance := func() {
+		b := escaped[i]
+		i++
+		if zeros == 2 && b == 3 {
+			zeros = 0
+			return
+		}
+		if b == 0 {
+			zeros++
+		} else {
+			zeros = 0
+		}
+		decoded++
+	}
+	for decoded < header && i < len(escaped) {
+		advance()
+	}
+	for row, size := range s.rowEnds {
+		if size < 2 || size >= len(escaped)-i {
+			return errInvalid
+		}
+		for range size {
+			advance()
+		}
+		s.rowEnds[row] = decoded - header
+	}
+	return nil
 }
 
 // Only the single-layer form of profile_tier_level is supported.
@@ -179,27 +247,37 @@ func (s *stream) readSPS(b bitReader, p picture) error {
 	}
 	transform := 2 + b.ue()
 	maxTransform := transform + b.ue()
-	if transform >= minLog || maxTransform > min(5, ctuLog) || b.ue() > ctuLog-transform || b.ue() > ctuLog-transform {
+	interDepth, intraDepth := b.ue(), b.ue()
+	if transform >= minLog || maxTransform > min(5, ctuLog) || interDepth > ctuLog-transform || intraDepth > ctuLog-transform {
 		return errInvalid
 	}
-	if b.flag() {
+	s.scaling = b.flag()
+	if s.scaling && b.flag() {
 		return errUnsupported
-	} // scaling lists
+	}
 	b.read(1) // AMP
 	s.sao = b.flag()
-	if !b.flag() || b.read(8) != 0x77 {
+	if b.flag() {
+		if b.read(8) != 0x77 {
+			return errUnsupported
+		}
+		minPCM := 3 + b.ue()
+		maxPCM := minPCM + b.ue()
+		if minPCM < minLog || maxPCM > min(ctuLog, 5) {
+			return errInvalid
+		}
+		s.minPCM, s.maxPCM = 1<<minPCM, 1<<maxPCM
+		if !b.flag() {
+			return errUnsupported
+		}
+	} else if s.minCU != 8 || s.ctu != 32 || transform != 2 || maxTransform != 5 || intraDepth != 0 || s.cw%32 != 0 || s.ch%32 != 0 || s.cw*s.ch > 1<<20 {
 		return errUnsupported
 	}
-	minPCM := 3 + b.ue()
-	maxPCM := minPCM + b.ue()
-	if minPCM < minLog || maxPCM > min(ctuLog, 5) {
-		return errInvalid
-	}
-	s.minPCM, s.maxPCM = 1<<minPCM, 1<<maxPCM
-	if !b.flag() || b.ue() != 0 || b.flag() {
+	if b.ue() != 0 || b.flag() {
 		return errUnsupported
 	} // disable PCM filtering, no reference sets
-	b.read(2)
+	b.read(1)
+	s.smooth = b.flag()
 	if b.flag() && !s.readVUI(&b) {
 		return errUnsupported
 	}
@@ -271,7 +349,8 @@ func (s *stream) readPPS(b bitReader) error {
 	}
 	s.outputFlag = b.flag()
 	s.extraBits = b.read(3)
-	b.read(2)
+	s.signHide = b.flag()
+	b.read(1)
 	if b.ue() > 14 || b.ue() > 14 {
 		return errInvalid
 	}
@@ -279,24 +358,36 @@ func (s *stream) readPPS(b bitReader) error {
 	if s.qp < 0 || s.qp > 51 {
 		return errInvalid
 	}
-	b.read(2)
+	b.read(1)
 	if b.flag() {
-		b.ue()
+		return errUnsupported
 	}
-	b.se()
-	b.se()
+	if b.flag() {
+		depth := b.ue()
+		if depth > 2 || s.minPCM == 0 && depth != 2 {
+			return errUnsupported
+		}
+		s.qg = s.ctu >> depth
+	}
+	s.chromaQP = b.se()
+	if b.se() != s.chromaQP || abs(s.chromaQP) > 12 {
+		return errUnsupported
+	}
 	s.chromaOffsets = b.flag()
 	b.read(2)
-	if b.read(3) != 0 {
+	if b.read(2) != 0 {
 		return errUnsupported
-	} // transquant bypass, tiles, WPP
+	} // transquant bypass, tiles
+	s.wpp = b.flag()
 	s.loopAcross = b.flag()
 	if b.flag() {
 		s.override = b.flag()
 		s.deblockOff = b.flag()
 		if !s.deblockOff {
-			b.se()
-			b.se()
+			s.beta, s.tc = b.se()*2, b.se()*2
+			if abs(s.beta) > 12 || abs(s.tc) > 12 {
+				return errInvalid
+			}
 		}
 	}
 	if b.flag() {
@@ -321,31 +412,66 @@ func (s *stream) sliceHeader(b bitReader) ([]byte, error) {
 	if b.ue() != s.pps || b.read(s.extraBits) != 0 || b.ue() != 2 {
 		return nil, errUnsupported
 	}
-	if s.outputFlag && !b.flag() || s.sao && b.read(2) != 0 {
+	if s.outputFlag && !b.flag() {
 		return nil, errUnsupported
+	}
+	if s.sao {
+		s.saoY, s.saoC = b.flag(), b.flag()
 	}
 	s.qp += b.se()
 	if s.qp < 0 || s.qp > 51 {
 		return nil, errInvalid
 	}
 	if s.chromaOffsets {
-		b.se()
-		b.se()
+		cb := b.se()
+		if b.se() != cb || abs(cb) > 12 {
+			return nil, errUnsupported
+		}
+		s.chromaQP += cb
 	}
 	if s.override && b.flag() {
 		s.deblockOff = b.flag()
 		if !s.deblockOff {
-			b.se()
-			b.se()
+			s.beta, s.tc = b.se()*2, b.se()*2
+			if abs(s.beta) > 12 || abs(s.tc) > 12 {
+				return nil, errInvalid
+			}
 		}
 	}
-	if s.loopAcross && !s.deblockOff {
+	if s.loopAcross && (!s.deblockOff || s.saoY || s.saoC) {
 		b.read(1)
+	}
+	if s.wpp {
+		if s.cw < 2*s.ctu {
+			return nil, errUnsupported
+		}
+		count := b.ue()
+		if count != (s.ch-1)/s.ctu {
+			return nil, errInvalid
+		}
+		if count > 0 {
+			bits := 1 + b.ue()
+			if bits > 27 {
+				return nil, errInvalid
+			}
+			for range count {
+				s.rowEnds = append(s.rowEnds, 1+b.read(bits))
+			}
+		}
 	}
 	if !b.align() {
 		return nil, errInvalid
 	}
 	data := b.buf[b.pos/8:]
+	if s.minPCM == 0 {
+		if len(data) < 2 {
+			return nil, errInvalid
+		}
+		return data, nil
+	}
+	if s.wpp || s.saoY || s.saoC {
+		return nil, errUnsupported
+	}
 	// Check the minimum possible PCM payload before any raster allocation.
 	if len(data) < s.cw*s.ch*3/2+4 {
 		return nil, errInvalid

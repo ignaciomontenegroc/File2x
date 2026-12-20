@@ -1,5 +1,4 @@
-// Package nativeheic handles opaque, single-picture HEIC files using HEVC
-// intra PCM. It does not implement general transform-coded HEVC.
+// Package nativeheic handles opaque HEIC still images and HEVC image grids.
 package nativeheic
 
 import (
@@ -18,7 +17,7 @@ const (
 var (
 	errInvalid     = errors.New("heic: invalid HEIF container or HEVC bitstream")
 	errDimensions  = errors.New("heic: invalid or excessive image dimensions")
-	errUnsupported = errors.New("heic: only single-picture, 8-bit 4:2:0 HEVC intra PCM is supported")
+	errUnsupported = errors.New("heic: unsupported HEIF layout or HEVC coding tools (expected a supported full-range 8-bit 4:2:0 still or grid)")
 	errAlpha       = errors.New("heic: transparent pixels are not supported")
 )
 

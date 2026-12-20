@@ -87,10 +87,11 @@ type picture struct {
 	width, height  int
 	config, sample []byte
 	fullRange      bool
+	rotation       int
 }
 
-func demux(data []byte) (picture, error) {
-	var pic picture
+func demux(data []byte) (layout, error) {
+	var pic layout
 	top, err := boxes(data)
 	if err != nil {
 		return pic, err
@@ -133,17 +134,31 @@ func demux(data []byte) (picture, error) {
 	if !pitm.done() || id == 0 {
 		return pic, errInvalid
 	}
-	if err = checkItem(meta.one("iinf"), id); err != nil {
+	all := items{}
+	if err = all.readItems(meta.one("iinf")); err != nil {
 		return pic, err
 	}
-	if err = pic.readProperties(meta.one("iprp"), id); err != nil {
+	if err = all.locations(meta.one("iloc"), top, meta); err != nil {
 		return pic, err
 	}
-	pic.sample, err = locate(meta.one("iloc"), id, top, meta)
-	return pic, err
+	if err = all.properties(meta.one("iprp")); err != nil {
+		return pic, err
+	}
+	if err = all.references(meta.one("iref")); err != nil {
+		return pic, err
+	}
+	return all.primary(id)
 }
 
-func checkItem(data []byte, id uint64) error {
+type item struct {
+	kind   string
+	sample []byte
+	props  atoms
+	inputs []uint64
+}
+type items map[uint64]*item
+
+func (all items) readItems(data []byte) error {
 	c := cursor{data: data}
 	v := c.number(4)
 	if v != 0 && v != 1<<24 {
@@ -154,87 +169,100 @@ func checkItem(data []byte, id uint64) error {
 	if c.bad || err != nil || count != uint64(len(entries)) || count == 0 {
 		return errInvalid
 	}
-	// Additional image items can carry alpha, tiling, or alternate
-	// renderings. Don't silently discard them.
-	if count != 1 {
-		return errUnsupported
-	}
-	e := cursor{data: entries.one("infe")}
-	version := e.number(4)
-	if version != 2<<24 && version != 3<<24 {
-		return errUnsupported
-	}
-	if e.number(2+2*int((version>>24)-2)) != id {
-		return errInvalid
-	}
-	if e.number(2) != 0 || string(e.take(4)) != "hvc1" {
-		return errUnsupported
-	}
-	if e.bad || bytes.IndexByte(e.data, 0) < 0 {
-		return errInvalid
+	for _, entry := range entries {
+		if entry.kind != "infe" {
+			return errInvalid
+		}
+		e := cursor{data: entry.body}
+		version, flags := e.number(1), e.number(3)
+		if version < 2 || version > 3 || flags > 1 {
+			return errUnsupported
+		}
+		id := e.number(2 + 2*int(version-2))
+		if id == 0 || all[id] != nil {
+			return errInvalid
+		}
+		if e.number(2) != 0 {
+			return errUnsupported
+		}
+		kind := string(e.take(4))
+		if e.bad || bytes.IndexByte(e.data, 0) < 0 {
+			return errInvalid
+		}
+		all[id] = &item{kind: kind}
 	}
 	return nil
 }
 
-func locate(data []byte, id uint64, top, meta atoms) ([]byte, error) {
+func (all items) locations(data []byte, top, meta atoms) error {
 	c := cursor{data: data}
 	v := c.number(1)
 	if v > 2 || c.number(3) != 0 {
-		return nil, errUnsupported
+		return errUnsupported
 	}
 	sizes := c.number(2)
 	offsetN, lengthN, baseN, indexN := int(sizes>>12), int(sizes>>8&15), int(sizes>>4&15), int(sizes&15)
 	for _, n := range []int{offsetN, lengthN, baseN, indexN} {
 		if n != 0 && n != 4 && n != 8 {
-			return nil, errInvalid
+			return errInvalid
 		}
 	}
 	if v == 0 && indexN != 0 {
-		return nil, errInvalid
+		return errInvalid
 	}
 	idN := 2
 	if v == 2 {
 		idN = 4
 	}
-	if c.number(idN) != 1 || c.number(idN) != id {
-		return nil, errInvalid
+	if c.number(idN) != uint64(len(all)) {
+		return errInvalid
 	}
-	method := uint64(0)
-	if v != 0 {
-		method = c.number(2)
-	}
-	if c.number(2) != 0 || method > 1 {
-		return nil, errUnsupported
-	}
-	base := c.number(baseN)
-	if c.number(2) != 1 {
-		return nil, errUnsupported
-	}
-	c.number(indexN)
-	offset, length := c.number(offsetN), c.number(lengthN)
-	if !c.done() || base > maxFileSize || offset > maxFileSize {
-		return nil, errInvalid
-	}
-	start := base + offset
-	var payload []byte
-	if method == 1 {
-		payload = meta.one("idat")
-	} else {
-		for _, b := range top {
-			if b.kind == "mdat" && start >= uint64(b.start) && start < uint64(b.start+len(b.body)) {
-				start -= uint64(b.start)
-				payload = b.body
-				break
+	for range all {
+		it := all[c.number(idN)]
+		if it == nil || it.sample != nil {
+			return errInvalid
+		}
+		method := uint64(0)
+		if v != 0 {
+			method = c.number(2)
+		}
+		if c.number(2) != 0 || method > 1 {
+			return errUnsupported
+		}
+		base := c.number(baseN)
+		if c.number(2) != 1 {
+			return errUnsupported
+		}
+		c.number(indexN)
+		offset, length := c.number(offsetN), c.number(lengthN)
+		if c.bad || base > maxFileSize || offset > maxFileSize {
+			return errInvalid
+		}
+		start := base + offset
+		var payload []byte
+		if method == 1 {
+			payload = meta.one("idat")
+		} else {
+			for _, b := range top {
+				if b.kind == "mdat" && start >= uint64(b.start) && start < uint64(b.start+len(b.body)) {
+					start -= uint64(b.start)
+					payload = b.body
+					break
+				}
 			}
 		}
+		if start >= uint64(len(payload)) || length == 0 || length > uint64(len(payload))-start {
+			return errInvalid
+		}
+		it.sample = payload[start : start+length]
 	}
-	if start >= uint64(len(payload)) || length == 0 || length > uint64(len(payload))-start {
-		return nil, errInvalid
+	if !c.done() {
+		return errInvalid
 	}
-	return payload[start : start+length], nil
+	return nil
 }
 
-func (p *picture) readProperties(data []byte, id uint64) error {
+func (all items) properties(data []byte) error {
 	iprp, err := boxes(data)
 	if err != nil {
 		return err
@@ -248,19 +276,45 @@ func (p *picture) readProperties(data []byte, id uint64) error {
 	if v > 1 || flags > 1 {
 		return errUnsupported
 	}
-	if c.number(4) != 1 || c.number(2+2*int(v)) != id {
+	count := c.number(4)
+	if count > uint64(len(all)) {
 		return errInvalid
 	}
-	seen := make(map[string]bool)
-	var crop []byte
-	for n := c.number(1); n > 0; n-- {
-		value := c.number(1 + int(flags))
-		mask := uint64(0x80) << (8 * flags)
-		index := value & (mask - 1)
-		if index == 0 || index > uint64(len(props)) {
+	for range count {
+		it := all[c.number(2+2*int(v))]
+		if it == nil || it.props != nil {
 			return errInvalid
 		}
-		b := props[index-1]
+		it.props = atoms{}
+		for n := c.number(1); n > 0; n-- {
+			value := c.number(1 + int(flags))
+			mask := uint64(0x80) << (8 * flags)
+			index := value & (mask - 1)
+			if index == 0 || index > uint64(len(props)) {
+				return errInvalid
+			}
+			b := props[index-1]
+			if value&mask != 0 {
+				switch b.kind {
+				case "ispe", "irot", "hvcC", "clap", "pixi", "colr", "auxC":
+				default:
+					return errUnsupported
+				}
+			}
+			it.props = append(it.props, b)
+		}
+	}
+	if !c.done() {
+		return errInvalid
+	}
+	return nil
+}
+
+func (p *picture) readProperties(it *item) error {
+	p.sample = it.sample
+	seen := make(map[string]bool)
+	var crop []byte
+	for _, b := range it.props {
 		if seen[b.kind] {
 			return errInvalid
 		}
@@ -284,24 +338,32 @@ func (p *picture) readProperties(data []byte, id uint64) error {
 				return errUnsupported
 			}
 		case "colr":
+			if len(b.body) >= 132 && (string(b.body[:4]) == "prof" || string(b.body[:4]) == "rICC") && string(b.body[20:24]) == "RGB " {
+				continue
+			}
 			if len(b.body) != 11 || string(b.body[:4]) != "nclx" || b.body[10] != 0x80 ||
 				(binary.BigEndian.Uint16(b.body[8:]) != 6 && binary.BigEndian.Uint16(b.body[8:]) != 5) {
 				return errUnsupported
 			}
 			p.fullRange = true
-		case "irot", "imir", "auxC":
-			return errUnsupported
-		default:
-			if value&mask != 0 {
-				return errUnsupported
+		case "irot":
+			if len(b.body) != 1 || b.body[0] > 3 {
+				return errInvalid
 			}
+			p.rotation = int(b.body[0])
+		case "imir", "auxC":
+			return errUnsupported
 		}
 	}
-	if !c.done() || len(p.config) < 23 || p.w == 0 {
+	if it.kind == "grid" && (crop != nil || p.config != nil) {
+		return errUnsupported
+	}
+	if it.kind == "hvc1" && (len(p.config) < 23 || len(p.config) > 65536) || p.w == 0 {
 		return errInvalid
 	}
 	p.width, p.height = p.w, p.h
 	if crop != nil {
+		var err error
 		if len(crop) != 32 {
 			return errInvalid
 		}

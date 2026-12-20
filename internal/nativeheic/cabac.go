@@ -106,6 +106,9 @@ type decoder struct {
 }
 
 func (s stream) decode(data []byte) (image.Image, error) {
+	if s.minPCM == 0 {
+		return s.decodeIntra(data)
+	}
 	d := decoder{stream: s}
 	d.buf = data
 	d.restart()

@@ -50,7 +50,7 @@ Target names ignore case and a leading dot. `jpeg` and `jpe` normalize to `jpg`,
 
 - JPEG, PNG and still WebP inputs automatically apply valid EXIF orientation before resizing. `info` reports oriented dimensions and, for values 2 through 8, `data.metadata.exif_orientation`. Missing, malformed or out-of-scan metadata can leave the orientation unchanged. Check the pixels if orientation matters. TIFF handles orientation per page. Do not assume other metadata survives or ICC profiles are applied.
 - WebP reads still VP8 and VP8L. The lossless writer allows at most 16 million pixels and 16,384 pixels per edge. Animated WebP is unsupported.
-- HEIC supports a single HEVC intra PCM picture and writes opaque 8-bit 4:2:0. AVIF requires single-tile lossless 8-bit identity RGB with 4 × 4 DC prediction. Most phone HEICs and typical lossy AVIFs fall outside these profiles.
+- HEIC reads full-range 8-bit 4:2:0 intra PCM and selected transform-coded stills and grids. It exports the primary SDR image without ICC profiles or HDR gain maps and writes opaque HEVC intra PCM. Check each phone photo with `info`. AVIF requires single-tile lossless 8-bit identity RGB with 4 × 4 DC prediction. Typical lossy AVIFs fall outside this profile.
 - ICO entries fit within 256 × 256. Use `--icon-sizes` for square variants. The top-level dimensions in `metadata` describe the first entry. Check `icon_sizes` for the complete set.
 - For rendered PDF graphics, reduce `--density` if the page exceeds the 32-million-pixel rendering limit. Width and height bounds resize the rendered image afterward. For direct extraction of a full-page image at its original resolution, use the original DPI.
 

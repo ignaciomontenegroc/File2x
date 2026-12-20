@@ -83,8 +83,11 @@ func builtinRoutes() []Route {
 			if from == media.AVIF || to == media.AVIF {
 				r.Limitations = append(r.Limitations, "Single-tile lossless 8-bit AV1 with 4x4 DC prediction and identity RGB only")
 			}
-			if from == media.HEIC || to == media.HEIC {
-				r.Limitations = append(r.Limitations, "Single-picture HEVC intra PCM only. HEIC output uses opaque 8-bit 4:2:0 color")
+			if from == media.HEIC {
+				r.Limitations = append(r.Limitations, "Full-range 8-bit 4:2:0 HEVC intra PCM and selected intra-coded stills and grids only. Exports the primary SDR image without ICC profiles or HDR gain maps")
+			}
+			if to == media.HEIC {
+				r.Limitations = append(r.Limitations, "HEIC output uses a single opaque 8-bit 4:2:0 HEVC intra PCM picture")
 			}
 			if to == media.JPG || to == media.HEIC {
 				r.Limitations = append(r.Limitations, "Transparency is composited on white by default. Use --background for a different solid color")
