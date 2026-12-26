@@ -507,8 +507,8 @@ func validManagedEngine(value string) bool {
 }
 
 func validateCalibreEntry(entry Entry) error {
-	if compareNumericVersion(entry.Version, "9.18.0") < 0 || strings.ContainsAny(entry.Version, "-+") {
-		return errors.New("Calibre manifest version must be a stable release >= 9.18.0")
+	if compareNumericVersion(entry.Version, "9.21.0") < 0 || strings.ContainsAny(entry.Version, "-+") {
+		return errors.New("Calibre manifest version must be a stable release >= 9.21.0")
 	}
 	if strings.TrimSpace(entry.Signer) == "" {
 		return errors.New("Calibre manifest requires the recorded signer or package publisher")

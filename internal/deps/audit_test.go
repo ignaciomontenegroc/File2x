@@ -305,7 +305,7 @@ func TestInvalidateManagedAuditRefreshesDependencyChanges(t *testing.T) {
 }
 
 func TestAuditBlocksUnpinnedOrTamperedCalibre(t *testing.T) {
-	for _, version := range []string{"9.9.0", "9.11.0", "9.14.0", "9.15.0", "9.16.0"} {
+	for _, version := range []string{"9.9.0", "9.11.0", "9.14.0", "9.15.0", "9.16.0", "9.18.0", "9.19.0", "9.20.0"} {
 		manager := newAuditTestManager(t)
 		writeLegacyCalibreReceipt(t, manager, version)
 		if report := manager.Audit("calibre", ExternalEngine{Managed: true}); report.Status != AuditBlocked || !hasFinding(report, "manifest_binding", AuditBlocked) {
@@ -328,9 +328,9 @@ func TestAuditBlocksUnpinnedOrTamperedCalibre(t *testing.T) {
 
 func TestCalibreManifestRequiresStableOfficialAttestedBuild(t *testing.T) {
 	base := Entry{
-		Engine: "calibre", Version: "9.18.0", OS: "windows", Arch: "amd64",
-		URL:    "https://download.calibre-ebook.com/9.18.0/calibre-9.18.0.zip",
-		Source: "https://download.calibre-ebook.com/9.18.0/release", SHA256: strings.Repeat("a", 64),
+		Engine: "calibre", Version: "9.21.0", OS: "windows", Arch: "amd64",
+		URL:    "https://download.calibre-ebook.com/9.21.0/calibre-9.21.0.zip",
+		Source: "https://download.calibre-ebook.com/9.21.0/release", SHA256: strings.Repeat("a", 64),
 		Archive: "zip", Executables: []string{"ebook-convert.exe"}, License: "GPL-3.0-only",
 		Signer: "Kovid Goyal", Verification: "pinned_artifact", VerificationReceipt: "recorded-certificate-sha256:" + strings.Repeat("c", 64),
 		PayloadSHA256: strings.Repeat("d", 64),
@@ -341,18 +341,18 @@ func TestCalibreManifestRequiresStableOfficialAttestedBuild(t *testing.T) {
 	for name, mutate := range map[string]func(*Entry){
 		"old": func(entry *Entry) {
 			entry.Version = "9.16.0"
-			entry.URL = strings.Replace(entry.URL, "9.18.0", "9.16.0", -1)
-			entry.Source = strings.Replace(entry.Source, "9.18.0", "9.16.0", -1)
+			entry.URL = strings.Replace(entry.URL, "9.21.0", "9.16.0", -1)
+			entry.Source = strings.Replace(entry.Source, "9.21.0", "9.16.0", -1)
 		},
 		"previous floor": func(entry *Entry) {
-			entry.Version = "9.17.0"
-			entry.URL = strings.Replace(entry.URL, "9.18.0", "9.17.0", -1)
-			entry.Source = strings.Replace(entry.Source, "9.18.0", "9.17.0", -1)
+			entry.Version = "9.20.0"
+			entry.URL = strings.Replace(entry.URL, "9.21.0", "9.20.0", -1)
+			entry.Source = strings.Replace(entry.Source, "9.21.0", "9.20.0", -1)
 		},
 		"prerelease": func(entry *Entry) {
-			entry.Version = "9.18.0-rc1"
-			entry.URL = strings.Replace(entry.URL, "9.18.0", "9.18.0-rc1", -1)
-			entry.Source = strings.Replace(entry.Source, "9.18.0", "9.18.0-rc1", -1)
+			entry.Version = "9.21.0-rc1"
+			entry.URL = strings.Replace(entry.URL, "9.21.0", "9.21.0-rc1", -1)
+			entry.Source = strings.Replace(entry.Source, "9.21.0", "9.21.0-rc1", -1)
 		},
 		"no signer":                func(entry *Entry) { entry.Signer = "" },
 		"no verification receipt":  func(entry *Entry) { entry.VerificationReceipt = "" },
@@ -362,8 +362,8 @@ func TestCalibreManifestRequiresStableOfficialAttestedBuild(t *testing.T) {
 		},
 		"no payload digest": func(entry *Entry) { entry.PayloadSHA256 = "" },
 		"bad source": func(entry *Entry) {
-			entry.URL = "https://attacker.invalid/9.18.0/calibre.zip"
-			entry.Source = "https://attacker.invalid/9.18.0/release"
+			entry.URL = "https://attacker.invalid/9.21.0/calibre.zip"
+			entry.Source = "https://attacker.invalid/9.21.0/release"
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -415,6 +415,10 @@ func TestBuiltInAdvisoryReviewIsFreshAtBuildTime(t *testing.T) {
 		"GHSA-xw2w-f6fw-hpxf": "9.17.0",
 		"GHSA-68wg-qw9g-48j2": "9.17.0",
 		"GHSA-jcjq-mph4-hxr5": "9.18.0",
+		"GHSA-v39g-3vvj-2hqx": "9.19.0",
+		"GHSA-gp53-6g94-c8m2": "9.21.0",
+		"GHSA-g2xc-xvm8-fvq5": "9.21.0",
+		"GHSA-95rp-798f-9c45": "9.21.0",
 	}
 	for _, advisory := range database.Entries {
 		floor, ok := required[advisory.ID]
@@ -530,7 +534,7 @@ func writeAuditFixture(t *testing.T, manager *Manager) Receipt {
 func syntheticCalibreManifest(t *testing.T, manager *Manager) (Manifest, []byte) {
 	t.Helper()
 	relative := filepath.ToSlash(filepath.Join("bin", "ebook-convert.exe"))
-	target := filepath.Join(manager.root, "managed", "calibre", "9.18.0", filepath.FromSlash(relative))
+	target := filepath.Join(manager.root, "managed", "calibre", "9.21.0", filepath.FromSlash(relative))
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -547,13 +551,13 @@ func syntheticCalibreManifest(t *testing.T, manager *Manager) (Manifest, []byte)
 	}
 	manifest := Manifest{
 		SchemaVersion: 1,
-		Updated:       "2026-11-09",
+		Updated:       "2026-12-26",
 		trust:         TrustRepository,
 		Entries: []Entry{{
-			Engine: "calibre", Version: "9.18.0", OS: "windows", Arch: "amd64",
-			URL: "https://download.calibre-ebook.com/9.18.0/calibre-portable-installer-9.18.0.exe", SHA256: strings.Repeat("b", 64),
+			Engine: "calibre", Version: "9.21.0", OS: "windows", Arch: "amd64",
+			URL: "https://download.calibre-ebook.com/9.21.0/calibre-portable-installer-9.21.0.exe", SHA256: strings.Repeat("b", 64),
 			Archive: "calibre-portable", Executables: []string{"ebook-convert.exe"},
-			Source: "https://download.calibre-ebook.com/9.18.0/", License: "GPL-3.0-only",
+			Source: "https://download.calibre-ebook.com/9.21.0/", License: "GPL-3.0-only",
 			Signer: "Kovid Goyal", Verification: "pinned_artifact",
 			VerificationReceipt: "recorded-certificate-sha256:" + strings.Repeat("c", 64),
 			PayloadSHA256:       digest,

@@ -1,24 +1,24 @@
 {
   "schema_version": 1,
-  "updated": "2026-11-09",
+  "updated": "2026-12-26",
   "entries": [
     {
       "engine": "calibre",
-      "version": "9.18.0",
+      "version": "9.21.0",
       "os": "windows",
       "arch": "amd64",
-      "url": "https://download.calibre-ebook.com/9.18.0/calibre-portable-installer-9.18.0.exe",
-      "sha256": "bb3b5423e1d64a735322a006edce15c6fb012980c2c5e55c1c45eaeba21a28dc",
+      "url": "https://download.calibre-ebook.com/9.21.0/calibre-portable-installer-9.21.0.exe",
+      "sha256": "460a2a71734c3933c033edbec0fe1e164158efe582c79127f4f1a87a452eb6f5",
       "archive": "calibre-portable",
       "executables": [
         "ebook-convert.exe"
       ],
-      "source": "https://download.calibre-ebook.com/9.18.0/",
+      "source": "https://download.calibre-ebook.com/9.21.0/",
       "license": "GPL-3.0-only",
       "signer": "Kovid Goyal; recorded certificate SHA-256 fb00bd64af9d346ec285b4de138161048493e5881c422b0f73ebd59f2a6c2be1",
       "verification": "pinned_artifact",
       "verification_receipt": "recorded-certificate-sha256:fb00bd64af9d346ec285b4de138161048493e5881c422b0f73ebd59f2a6c2be1",
-      "payload_sha256": "fb092c2546c3d4a90f5f0618c9081d432d4c695efc62814bf24762ade4f6d213"
+      "payload_sha256": "cf5d199acd2fb606ba164122741ed4011f3e77a1e48671f81aed161b35f1a552"
     }
   ]
 }
