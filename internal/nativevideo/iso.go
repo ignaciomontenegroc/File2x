@@ -220,6 +220,7 @@ func (s *source) iso(from, to media.Format) (Info, error) {
 		}
 		tracks = append(tracks, t)
 		if t.Type == "metadata" {
+			info.TimedMetadataTracks++
 			continue
 		}
 		if t.Type == "audio" {

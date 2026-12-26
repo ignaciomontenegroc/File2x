@@ -1119,8 +1119,8 @@ func (r *Registry) discoverLibreOffice(ctx context.Context) EngineInfo {
 }
 
 const (
-	CalibreMinimumVersion     = "9.18.0"
-	CalibreRecommendedVersion = "9.18.0"
+	CalibreMinimumVersion     = "9.21.0"
+	CalibreRecommendedVersion = "9.21.0"
 )
 
 var calibreVersionPattern = regexp.MustCompile(`(?i)(?:calibre\s+)?([0-9]+)\.([0-9]+)\.([0-9]+)(?:[-+][0-9A-Za-z.-]+)?`)

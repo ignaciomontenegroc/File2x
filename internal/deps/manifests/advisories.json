@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-11-09",
+  "updated": "2026-12-26",
   "entries": [
     {
       "id": "CVE-2026-53511",
@@ -163,6 +163,42 @@
       "severity": "medium",
       "summary": "Content Server OPF cover resolution reads outside the OPF directory, and generated OPF can include unescaped metadata, in Calibre versions before 9.18.0.",
       "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-jcjq-mph4-hxr5"
+    },
+    {
+      "id": "GHSA-v39g-3vvj-2hqx",
+      "engine": "calibre",
+      "affected_below": "9.19.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "Malformed DjVu text can cause out-of-bounds memory access in the BZZ decoder.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-v39g-3vvj-2hqx"
+    },
+    {
+      "id": "GHSA-gp53-6g94-c8m2",
+      "engine": "calibre",
+      "affected_below": "9.21.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "EPUB cover rendering can read local JPEG files outside the book.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-gp53-6g94-c8m2"
+    },
+    {
+      "id": "GHSA-g2xc-xvm8-fvq5",
+      "engine": "calibre",
+      "affected_below": "9.21.0",
+      "action": "block",
+      "severity": "medium",
+      "summary": "DOCX conversion can include local files referenced by linked pictures.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-g2xc-xvm8-fvq5"
+    },
+    {
+      "id": "GHSA-95rp-798f-9c45",
+      "engine": "calibre",
+      "affected_below": "9.21.0",
+      "action": "block",
+      "severity": "high",
+      "summary": "The Content Server can serve book files without sandbox headers, allowing stored cross-site scripting.",
+      "url": "https://github.com/kovidgoyal/calibre/security/advisories/GHSA-95rp-798f-9c45"
     }
   ]
 }

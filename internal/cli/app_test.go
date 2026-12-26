@@ -23,6 +23,24 @@ import (
 	processx "github.com/ignaciomontenegroc/file2x/internal/process"
 )
 
+func TestMOVCopyResult(t *testing.T) {
+	var output bytes.Buffer
+	result := convertx.Result{
+		Source: media.MOV, Target: media.MP4, Method: engine.MethodCopy,
+		Limitations: []string{"The MP4 excludes 5 QuickTime timed metadata tracks."},
+	}
+	writeConversionResult(&output, result)
+	if got := output.String(); !strings.HasSuffix(got, "  Saved without re-encoding. The MP4 excludes 5 QuickTime timed metadata tracks.\n") {
+		t.Fatalf("unexpected copy result: %q", got)
+	}
+	output.Reset()
+	result.Method = engine.MethodTranscode
+	writeConversionResult(&output, result)
+	if strings.Contains(output.String(), "without re-encoding") {
+		t.Fatalf("transcode reported as a copy: %q", output.String())
+	}
+}
+
 func TestVersionJSONContract(t *testing.T) {
 	var output bytes.Buffer
 	app := New(&output, &bytes.Buffer{}, BuildInfo{PublicVersion: "1.0", ReleaseVersion: "v1.0.0", Dirty: true})

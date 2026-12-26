@@ -14,8 +14,9 @@ import (
 )
 
 type Info struct {
-	Duration float64
-	Streams  []Stream
+	Duration            float64
+	Streams             []Stream
+	TimedMetadataTracks int
 }
 
 type Stream struct {

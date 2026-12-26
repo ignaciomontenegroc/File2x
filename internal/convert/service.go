@@ -269,7 +269,7 @@ func (s *Service) Plan(ctx context.Context, input, output string, target media.F
 		}
 	}
 	timings.TotalMS = durationMS(time.Since(started))
-	limitations := append([]string(nil), route.Limitations...)
+	limitations := route.LimitationsForProbe(probe)
 	if slices.Contains(detection.Features, media.C2PAManifest) {
 		limitations = append(limitations, "The source SVG contains Content Credentials. File2X does not verify or transfer them to the output")
 	}

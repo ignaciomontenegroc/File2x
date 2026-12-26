@@ -218,6 +218,8 @@ type Stream struct {
 }
 
 type ProbeInfo struct {
+	timedMetadataTracks int
+
 	// Keep lossless copy and frame decoder capabilities independent. A
 	// container can be readable for remuxing without a supported decoder.
 	canRemux     bool

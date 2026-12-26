@@ -340,13 +340,13 @@ func TestCalibreDiscoveryRequiresVerifiedManagedStableVersion(t *testing.T) {
 		errorKind string
 		wantCalls int
 	}{
-		{name: "minimum", version: "ebook-convert (calibre 9.18.0)", trust: TrustInfo{Status: "verified", Receipt: "receipt.json"}, available: true, wantCalls: 1},
-		{name: "current", version: "calibre 9.18.0", trust: TrustInfo{Status: "verified"}, available: true, wantCalls: 1},
-		{name: "previous", version: "calibre 9.17.0", trust: TrustInfo{Status: "verified"}, errorKind: FailureOld, wantCalls: 1},
+		{name: "minimum", version: "ebook-convert (calibre 9.21.0)", trust: TrustInfo{Status: "verified", Receipt: "receipt.json"}, available: true, wantCalls: 1},
+		{name: "current", version: "calibre 9.21.0", trust: TrustInfo{Status: "verified"}, available: true, wantCalls: 1},
+		{name: "previous", version: "calibre 9.20.0", trust: TrustInfo{Status: "verified"}, errorKind: FailureOld, wantCalls: 1},
 		{name: "old", version: "calibre 9.16.0", trust: TrustInfo{Status: "verified"}, errorKind: FailureOld, wantCalls: 1},
-		{name: "prerelease", version: "calibre 9.18.0-rc1", trust: TrustInfo{Status: "verified"}, errorKind: FailureOld, wantCalls: 1},
+		{name: "prerelease", version: "calibre 9.21.0-rc1", trust: TrustInfo{Status: "verified"}, errorKind: FailureOld, wantCalls: 1},
 		{name: "unparseable", version: "calibre unknown", trust: TrustInfo{Status: "verified"}, errorKind: FailureTrust, wantCalls: 1},
-		{name: "untrusted", version: "calibre 9.18.0", trust: TrustInfo{Status: "warning", Error: "receipt warning"}, errorKind: FailureTrust, wantCalls: 0},
+		{name: "untrusted", version: "calibre 9.21.0", trust: TrustInfo{Status: "warning", Error: "receipt warning"}, errorKind: FailureTrust, wantCalls: 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("PATH", t.TempDir())
@@ -397,7 +397,7 @@ func TestCalibrePATHInstallIsReportedButNeverExecuted(t *testing.T) {
 	systemPath := createTestExecutable(t, systemDir, "ebook-convert")
 	t.Setenv("PATH", systemDir)
 	t.Setenv("ProgramFiles", t.TempDir())
-	runner := &calibreDiscoveryRunner{version: "calibre 9.18.0"}
+	runner := &calibreDiscoveryRunner{version: "calibre 9.21.0"}
 	info := NewRegistry(runner, Options{}).DiscoverEngine(context.Background(), Calibre)
 	if info.Available || info.ErrorKind != FailureTrust || info.Path == "" || !sameExecutable(info.Path, systemPath) || runner.calls != 0 {
 		t.Fatalf("system Calibre trust was overstated: info=%+v calls=%d", info, runner.calls)

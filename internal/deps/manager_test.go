@@ -70,9 +70,9 @@ func TestCalibreInstallRejectsUserManifestBeforeDownload(t *testing.T) {
 	}))
 	defer server.Close()
 	manifest := Manifest{SchemaVersion: 1, Entries: []Entry{{
-		Engine: "calibre", Version: "9.18.0", OS: runtime.GOOS, Arch: runtime.GOARCH,
-		URL: server.URL + "/9.18.0/calibre-9.18.0.zip", SHA256: strings.Repeat("a", 64), Archive: "zip",
-		Executables: []string{"ebook-convert"}, Source: server.URL + "/9.18.0/release", License: "GPL-3.0-only",
+		Engine: "calibre", Version: "9.21.0", OS: runtime.GOOS, Arch: runtime.GOARCH,
+		URL: server.URL + "/9.21.0/calibre-9.21.0.zip", SHA256: strings.Repeat("a", 64), Archive: "zip",
+		Executables: []string{"ebook-convert"}, Source: server.URL + "/9.21.0/release", License: "GPL-3.0-only",
 		Signer: "claimed signer", Verification: "verified_package_manifest", VerificationReceipt: "manifest-sha256:" + strings.Repeat("c", 64),
 	}}}
 	data, err := json.Marshal(manifest)
@@ -109,19 +109,19 @@ func TestBuiltInCalibreManifestPinsOfficialSignedArtifact(t *testing.T) {
 	if err := validateEntry(entry); err != nil {
 		t.Fatalf("built-in Calibre entry is invalid: %v", err)
 	}
-	if entry.Version != "9.18.0" || entry.Archive != "calibre-portable" || entry.Verification != "pinned_artifact" {
+	if entry.Version != "9.21.0" || entry.Archive != "calibre-portable" || entry.Verification != "pinned_artifact" {
 		t.Fatalf("unexpected Calibre manifest entry: %+v", entry)
 	}
 	if strings.Contains(entry.Verification, "official_signature") || strings.Contains(entry.Signer, "Authenticode") || strings.Contains(entry.VerificationReceipt, "authenticode-sha256:") {
 		t.Fatalf("built-in Calibre pin still claims an Authenticode check: %+v", entry)
 	}
-	if entry.SHA256 != "bb3b5423e1d64a735322a006edce15c6fb012980c2c5e55c1c45eaeba21a28dc" {
+	if entry.SHA256 != "460a2a71734c3933c033edbec0fe1e164158efe582c79127f4f1a87a452eb6f5" {
 		t.Fatalf("unexpected Calibre artifact identity: %s", entry.SHA256)
 	}
 	if entry.VerificationReceipt != "recorded-certificate-sha256:fb00bd64af9d346ec285b4de138161048493e5881c422b0f73ebd59f2a6c2be1" {
 		t.Fatalf("unexpected Calibre verification receipt: %s", entry.VerificationReceipt)
 	}
-	if entry.PayloadSHA256 != "fb092c2546c3d4a90f5f0618c9081d432d4c695efc62814bf24762ade4f6d213" {
+	if entry.PayloadSHA256 != "cf5d199acd2fb606ba164122741ed4011f3e77a1e48671f81aed161b35f1a552" {
 		t.Fatalf("unexpected Calibre payload digest: %s", entry.PayloadSHA256)
 	}
 }

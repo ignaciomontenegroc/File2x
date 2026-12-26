@@ -140,7 +140,9 @@ func TestQuickTimeCameraMOV(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Probe(t.Context(), in, media.MOV); err != nil || !reflect.DeepEqual(got, want) {
+	camera := want
+	camera.TimedMetadataTracks = 1
+	if got, err := Probe(t.Context(), in, media.MOV); err != nil || !reflect.DeepEqual(got, camera) {
 		t.Fatalf("camera probe: %+v, %v", got, err)
 	}
 	if err := Convert(t.Context(), in, out, media.MOV, media.MP4, nil); err != nil {
