@@ -21,7 +21,11 @@ func writeConversionStart(writer io.Writer, now time.Time, plans []convertx.Plan
 	if len(plans) != 1 {
 		label = "conversions"
 	}
-	_, _ = fmt.Fprintf(writer, "Starting %d %s. Estimated completion: %s to %s (typically about %s).\n", len(plans), label, completionTime(now, lower), completionTime(now, upper), formatEstimatedDuration(estimate))
+	duration := formatEstimatedDuration(estimate)
+	if estimate >= time.Second {
+		duration = "about " + duration
+	}
+	_, _ = fmt.Fprintf(writer, "Starting %d %s. Estimated completion: %s to %s (typically %s).\n", len(plans), label, completionTime(now, lower), completionTime(now, upper), duration)
 }
 
 func completionTime(now time.Time, duration time.Duration) string {

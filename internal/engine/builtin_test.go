@@ -11,10 +11,28 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ignaciomontenegroc/file2x/internal/media"
 )
+
+func TestMOVLimitationsForProbe(t *testing.T) {
+	route, ok := (BuiltinRegistry{}).FindRoute(media.MOV, media.MP4)
+	if !ok || len(route.Limitations) == 0 {
+		t.Fatal("missing MOV to MP4 catalog limitations")
+	}
+	for tracks, want := range map[int][]string{
+		0: nil,
+		1: {"The MP4 excludes 1 QuickTime timed metadata track."},
+		5: {"The MP4 excludes 5 QuickTime timed metadata tracks."},
+	} {
+		got := route.LimitationsForProbe(ProbeInfo{Format: media.MOV, timedMetadataTracks: tracks})
+		if !slices.Equal(got, want) {
+			t.Errorf("%d timed metadata tracks: got %q, want %q", tracks, got, want)
+		}
+	}
+}
 
 func TestResizeLinearLightAndAlpha(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 2, 1))

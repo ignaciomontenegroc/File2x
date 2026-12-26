@@ -92,6 +92,22 @@ func BuiltinMethod(p ProbeInfo, target media.Format, mode Mode, resize bool) (Me
 	return MethodTranscode, nil
 }
 
+// LimitationsForProbe keeps general codec requirements in the format catalog
+// and reports only applicable losses for a specific MOV input.
+func (r Route) LimitationsForProbe(p ProbeInfo) []string {
+	if r.From != media.MOV || r.To != media.MP4 || r.EngineName() != Builtin {
+		return append([]string(nil), r.Limitations...)
+	}
+	switch p.timedMetadataTracks {
+	case 0:
+		return nil
+	case 1:
+		return []string{"The MP4 excludes 1 QuickTime timed metadata track."}
+	default:
+		return []string{fmt.Sprintf("The MP4 excludes %d QuickTime timed metadata tracks.", p.timedMetadataTracks)}
+	}
+}
+
 func probeVideo(ctx context.Context, path string, p *ProbeInfo, opts ProbeOptions) error {
 	if p.Format == media.AVI || opts.ValidateFrames {
 		return probeFrameCodec(ctx, path, p)
@@ -99,6 +115,7 @@ func probeVideo(ctx context.Context, path string, p *ProbeInfo, opts ProbeOption
 	v, err := nativevideo.Probe(ctx, path, p.Format)
 	if err == nil {
 		p.canRemux = true
+		p.timedMetadataTracks = v.TimedMetadataTracks
 		p.Duration = v.Duration
 		for _, s := range v.Streams {
 			stream := Stream{Type: s.Type, Codec: s.Codec, Width: s.Width, Height: s.Height, Channels: s.Channels}

@@ -288,12 +288,21 @@ func (a *App) runConvert(command *cobra.Command, inputs []string, targetValue, o
 		return a.writeJSON(envelope{OK: true, Command: "convert", Data: results})
 	}
 	for _, result := range results {
-		_, _ = fmt.Fprintf(a.out, "%s -> %s (%s/%s, %d bytes, %.1f ms)\n", result.Input, result.Output, result.Engine, result.Method, result.Bytes, result.Timings.TotalMS)
-		for _, limitation := range result.Limitations {
-			_, _ = fmt.Fprintln(a.out, "  Limitation:", limitation)
-		}
+		writeConversionResult(a.out, result)
 	}
 	return nil
+}
+
+func writeConversionResult(out io.Writer, result convertx.Result) {
+	_, _ = fmt.Fprintf(out, "%s -> %s (%s/%s, %d bytes, %.1f ms)\n", result.Input, result.Output, result.Engine, result.Method, result.Bytes, result.Timings.TotalMS)
+	if result.Source == media.MOV && result.Target == media.MP4 && result.Method == engine.MethodCopy {
+		notes := append([]string{"  Saved without re-encoding."}, result.Limitations...)
+		_, _ = fmt.Fprintln(out, strings.Join(notes, " "))
+		return
+	}
+	for _, limitation := range result.Limitations {
+		_, _ = fmt.Fprintln(out, "  Limitation:", limitation)
+	}
 }
 
 type planExecutor func(context.Context, int, convertx.Plan) (convertx.Result, error)
@@ -505,6 +514,8 @@ func (a *App) infoCommand() *cobra.Command {
 				}
 				if _, err := engine.BuiltinMethod(input, route.To, engine.ModeAuto, false); err != nil {
 					ok, reason = false, err.Error()
+				} else {
+					limitations = route.LimitationsForProbe(input)
 				}
 			}
 			if ok {

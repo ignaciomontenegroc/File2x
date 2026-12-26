@@ -34,6 +34,15 @@ func TestWriteConversionStartMentionsEstimatedCompletion(t *testing.T) {
 	}
 }
 
+func TestWriteConversionStartForShortCopy(t *testing.T) {
+	var output bytes.Buffer
+	plans := []convertx.Plan{{Source: media.MOV, Target: media.MP4, Method: engine.MethodCopy, Probe: engine.ProbeInfo{Size: 28_279_500}}}
+	writeConversionStart(&output, time.Time{}, plans, 1)
+	if got := output.String(); !strings.Contains(got, "(typically under 1 second)") {
+		t.Fatalf("unexpected start message: %q", got)
+	}
+}
+
 func TestFormatEstimatedDurationRoundsForPeople(t *testing.T) {
 	tests := map[time.Duration]string{
 		400 * time.Millisecond:  "under 1 second",
